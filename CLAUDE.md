@@ -23,7 +23,7 @@ house rules.
   - 1,527 catalogue rows, 793 distinct authors, 143 publishers and 32 categories.
   - 30 rows have no category.
   - 158 rows carry a duplicate note.
-  - 103 wishlist rows.
+  - 103 wishlist rows (500 from 14 Dec 2026, see below).
 
 ## Catalogue sheet (`Catalogue`)
 
@@ -75,6 +75,31 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   `Bought` (checkbox TRUE/FALSE) and `Price paid (EGP)`.
 - Prices are estimated Egyptian retail prices for late 2026. Expect about 20% off
   at the Cairo International Book Fair (20 Jan – 2 Feb 2027). 1 QAR ≈ 14.8 EGP.
+- Column I, `Why recommended` (added 14 Dec 2026), names the outside evidence for each
+  row Claude added. The build reads only columns A–H, so it is never published.
+- Nasser asked (14 Dec 2026) for the list to grow from 103 to 500 rows, picked from
+  what is "really recommended and highly rated online". Claude's 397 rows (Sheet rows
+  108–504) rest on outside evidence only:
+  - prizes and best-book lists, read from Wikipedia: the Arabic Booker (winners,
+    shortlists and, to fill the last places, longlists), Katara, Sheikh Zayed and
+    Naguib Mahfouz Medal winners, the Arab Writers Union's 105 best Arabic novels, the
+    Bokklubben World Library, Le Monde's 100, the BBC Big Read, the Modern Library top
+    ten, and Booker, International Booker, Pulitzer and Baillie Gifford winners and
+    shortlists;
+  - readers' ratings from Open Library (average and count), plus its most-rated books.
+    Arabic books have no open rating source: Goodreads may not be scraped, the Goodreads
+    datasets are for ISBNs only, and abjjad.com's robots.txt disallows its search.
+  Each source adds points (a win more than a shortlist); ties go to authors Nasser
+  already collects. Each row is a work the catalogue does not hold (checked by title
+  and author, then by eye for other translations' titles) and was found on Neel wa
+  Furat, so an Arabic edition is in print. The Publisher column names that edition.
+  The price is the store's QAR price × the ratio the older rows show (about 6 for
+  Egyptian publishers, 14 for Lebanese and Gulf ones), rounded. Priority: about 22%
+  High, 52% Medium, 26% Low, ranked separately for Arabic and translated books.
+  Titles that the Sheet's substring check would take for an owned book carry the
+  author in brackets, as the older rows do («الورم (إبراهيم الكوني)»). The working
+  files (candidates, store lookups, scripts) are in `data/enrichment/wishlist/`
+  (gitignored).
 
 ## Search normalization (must match the Sheet)
 
