@@ -120,11 +120,12 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(shelves, ["1-1", "1-1", "1-3", "1-3", "2-1", "8-2", "desk"])
         self.assertEqual(books["books"][0]["title"], "Pride and Prejudice")  # Sheet row order within 1-1
 
-    def test_copies_badge_comes_from_titles_not_notes(self):
+    def test_number_of_copies_is_not_published(self):
         books, _, _ = self.build()
         poor = [b for b in books["books"] if b["title"] == "الفقراء"]
-        self.assertEqual([b.get("copies") for b in poor], [2, 2])
-        self.assertTrue(all("copies" not in b for b in books["books"] if b["title"] != "الفقراء"))
+        self.assertEqual(len(poor), 2)  # both copies are listed, each where it sits
+        self.assertTrue(all("copies" not in b for b in books["books"]))
+        self.assertNotIn("copies", bd.BOOK_FIELDS)  # so the audit rejects the field
 
     def test_fields_language_and_numbers(self):
         books, _, _ = self.build()
@@ -162,36 +163,6 @@ class BuildTest(unittest.TestCase):
         items = {i["title"]: i for i in wishlist["items"]}
         self.assertTrue(items["الطاعون (كامو)"].get("owned"))
         self.assertNotIn("owned", items["العطر"])  # a different book that shares a word
-
-    def test_copies_need_the_same_author(self):
-        # Real cases from the catalogue: same title, different books; Mustafa
-        # Mahmoud's Vol. is a series number; د. and spelling variants are one author.
-        catalogue = [
-            ("قصص الأنبياء", "ابن كثير", None, None, "دين", "2-5", None),
-            ("قصص الأنبياء", "عمرو خالد", None, None, "دين", "7-1", None),
-            ("عثمان بن عفان", "علي محمد الصلابي", None, None, "تاريخ", "9-5", None),
-            ("عثمان بن عفان", "محمد حسين هيكل", None, None, "تاريخ", "7-3", None),
-            ("عثمان بن عفان", "علي محمد الصلابي", None, None, "تاريخ", "7-1", None),
-            ("من أسرار القرآن", "مصطفى محمود", 41, None, "دين", "2-3", None),
-            ("من أسرار القرآن", "د. مصطفى محمود", None, None, "دين", "3-1", None),
-            ("الجريمة والعقاب", "فيودور دوستويفسكي", 1, None, "رواية مترجمة", "1-1", None),
-            ("الجريمة والعقاب", "دوستويفسكي", 1, None, "رواية مترجمة", "8-4", None),
-            ("الجريمة والعقاب", "فيودور دوستويفسكي", 2, None, "رواية مترجمة", "1-1", None),
-        ]
-        books, _, _ = self.build(catalogue=catalogue, wishlist=[])
-        copies = [(b["title"], b.get("author"), b.get("copies")) for b in books["books"]]
-        self.assertEqual(sorted(copies, key=str), sorted([
-            ("قصص الأنبياء", "ابن كثير", None),
-            ("قصص الأنبياء", "عمرو خالد", None),
-            ("عثمان بن عفان", "علي محمد الصلابي", 2),
-            ("عثمان بن عفان", "محمد حسين هيكل", None),
-            ("عثمان بن عفان", "علي محمد الصلابي", 2),
-            ("من أسرار القرآن", "مصطفى محمود", 2),
-            ("من أسرار القرآن", "د. مصطفى محمود", 2),
-            ("الجريمة والعقاب", "فيودور دوستويفسكي", 2),
-            ("الجريمة والعقاب", "دوستويفسكي", 2),
-            ("الجريمة والعقاب", "فيودور دوستويفسكي", None),
-        ], key=str))
 
     def test_owned_check_forgives_transliteration(self):
         catalogue = CATALOGUE + [

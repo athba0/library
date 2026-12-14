@@ -42,7 +42,6 @@ export function bookItem(book, { compact = false, withShelf = true } = {}) {
   if (withShelf && showShelves() && book.shelf) {
     tags.push(`<a class="shelf-badge" href="#/shelves/${esc(book.shelf)}">${esc(shelfLabel(book.shelf))}</a>`);
   }
-  if (book.copies) tags.push(`<span class="copies">${esc(t('copies', book.copies))}</span>`);
   if (book.read) tags.push(`<span class="read-tag">✓ ${esc(t('read'))}</span>`);
   if (!compact && book.store) {
     const price = book.price ? ` · ${money(book.price, book.currency)}` : '';

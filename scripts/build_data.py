@@ -51,7 +51,7 @@ EMPTY_CABINETS = {6}  # cabinet 6 holds DVDs and is not catalogued
 PRIORITIES = ("High", "Medium", "Low")
 
 # What may appear in the published JSON. Anything else fails the audit.
-BOOK_FIELDS = {"id", "title", "author", "vol", "publisher", "category", "lang", "shelf", "key", "copies",
+BOOK_FIELDS = {"id", "title", "author", "vol", "publisher", "category", "lang", "shelf", "key",
                "isbn", "pages", "price", "currency", "cover", "store", "rating", "ratings", "read"}
 WISH_FIELDS = {"id", "title", "author", "priority", "price", "bought", "owned"}
 
@@ -277,24 +277,6 @@ def same_author(a: set[str], b: set[str]) -> bool:
     return not a or not b or bool(a & b)
 
 
-def copy_counts(books: list[Book]) -> dict[int, int]:
-    """How many copies of each book are in the house, keyed by Sheet row.
-
-    Copies share a normalized title and volume (Mustafa Mahmoud's series numbers
-    are ignored) and an author surname, or one of them has no author.
-    """
-    groups: dict[tuple, list[Book]] = {}
-    for b in books:
-        vol = "" if _SERIES_AUTHOR in normalize(b.author) else b.vol
-        groups.setdefault((" ".join(normalize(b.title).split()), vol), []).append(b)
-    counts = {}
-    for group in groups.values():
-        names = [surnames(b.author) for b in group]
-        for i, b in enumerate(group):
-            counts[b.row] = sum(same_author(names[i], other) for other in names)
-    return counts
-
-
 def title_words(title: str) -> str:
     """Normalized title without bracketed remarks, padded for whole-word matching."""
     return " " + " ".join(normalize(_BRACKETS.sub("", title)).split()) + " "
@@ -423,7 +405,6 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
 
     # Books -------------------------------------------------------------------
     in_house = [b for b in rows if b.shelf != UNCONFIRMED]
-    copies = copy_counts(in_house)
     split = split_volumes(rows)
     published = in_house if config["excludeUnconfirmed"] else list(rows)
     published.sort(key=shelf_sort_key)
@@ -441,9 +422,6 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         if config["showShelves"]:
             record["shelf"] = {OFF_SHELF: "desk", UNCONFIRMED: "unconfirmed"}.get(b.shelf, b.shelf)
         record["key"] = normalize(f"{b.title} {b.author}")
-        n = copies.get(b.row, 1)
-        if n > 1:
-            record["copies"] = n
         record.update(extra_details(b, enrichment, config, split))
         if config["showReadStatus"] and b.read:
             record["read"] = True
@@ -479,8 +457,6 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
     # Summary -----------------------------------------------------------------
     unconfirmed = sum(b.shelf == UNCONFIRMED for b in rows)
     desk = sum(b.shelf == OFF_SHELF for b in rows)
-    flagged = sum(b.notes.startswith("⚠ Duplicate") for b in rows)
-    with_badge = sum("copies" in b for b in books)
     authors = {a.strip() for b in rows for a in re.split("[،,]", b.author) if a.strip()}
     report.lines += [
         f"Catalogue: {len(rows)} rows -> {len(books)} books published "
@@ -488,7 +464,6 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         f"  {len({b.category for b in rows if b.category})} categories "
         f"({sum(not b.category for b in rows)} rows uncategorised), "
         f"{len(authors)} author names, {len({b.publisher for b in rows if b.publisher})} publishers.",
-        f"  'Copies' badge on {with_badge} books. The Notes flag {flagged} rows as duplicates.",
         f"  Extra details: {sum('rating' in b for b in books)} books with a rating, "
         f"{sum('cover' in b for b in books)} with a cover, {sum('pages' in b for b in books)} with a page count, "
         f"{sum('isbn' in b for b in books)} with an ISBN, {sum('price' in b for b in books)} with a price, "

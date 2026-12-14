@@ -110,8 +110,8 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
 - **Publish:** title, author, volume, publisher, category, language and shelf code.
 - **Do not publish:** Notes (they mention orders and purchases), anything about
   prices paid or money spent, and `Unconfirmed` rows (not physically in the house).
-  Duplicate flags may be published only as a neutral "2 copies" badge, computed
-  in the build from matching normalized titles. Do not take it from the Notes text.
+  Nor how many copies of a book are in the house: Nasser had the "2 copies"
+  badge removed (14 Dec 2026), and the audit rejects a `copies` field.
 - Wishlist: publish title, author and priority. Prices are hidden unless Nasser
   turns them on (`config.showWishlistPrices`). **He turned them on (13 Dec 2026)**,
   so the estimated max price is published. Prices paid and totals never are.

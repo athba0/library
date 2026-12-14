@@ -96,7 +96,7 @@ to check titles before he buys.
 - Name: **مكتبتي · My Library**. The UI is Arabic by default, with an English toggle.
 - Shelf locations: shown.
 - Wishlist prices: shown (`showWishlistPrices: true`).
-- "Spare copies" page: not built. The "2 copies" badge on book cards stays.
+- "Spare copies" page: not built. The "2 copies" badge was removed too (14 Dec 2026): the site does not say how many copies there are.
 - Address: `https://athba0.github.io/library/`, with no custom domain for now.
 - Data: the xlsx stays on Nasser's Mac (gitignored). The build runs locally, and only
   `site/data/*.json` is committed. Actions only tests and deploys. This replaces the
