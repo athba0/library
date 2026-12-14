@@ -12,3 +12,7 @@ __pycache__/
 *.pyc
 .DS_Store
 .claude/
+# Goodreads datasets Nasser downloaded (14 Dec 2026). UCSD's terms say "academic use
+# only" and "do not redistribute"; they are ~15 GB. Never commit them.
+goodreads/
+goodreads2/

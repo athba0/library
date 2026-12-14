@@ -202,6 +202,15 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   scripts 10 requests a minute and identified ones 200, so these requests (and only
   these) send a User-Agent naming the public repo as the contact, as Nasser agreed
   (14 Dec 2026).
+- Goodreads datasets (14 Dec 2026): Nasser put two on this Mac, `goodreads/` (UCSD
+  Book Graph, late 2017) and `goodreads2/` (a 2020 Kaggle copy). UCSD's page says
+  "academic use only. Please do not redistribute them or use for commercial
+  purposes"; the Kaggle licence could not be read; Goodreads' terms forbid publishing
+  its listings. Nasser chose to use them **only on this Mac, to find ISBNs**:
+  `scripts/goodreads_isbns.py` writes `data/enrichment/isbns.json`, and the Open
+  Library lookup tries those ISBNs when its title search fails. Never publish
+  anything from them (ratings, descriptions, covers, ISBNs) and never commit them
+  (`.gitignore` lists both). They match only ~140 of 1370 works, nearly all English.
 - Do not scrape Goodreads (its terms forbid it). aseeralkotb.com asks bots to use
   its `/.well-known/search` endpoint instead of crawling pages, and its pages sit
   behind a JavaScript bot check: do not work around that check. diwanegypt.com is

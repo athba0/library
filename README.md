@@ -31,13 +31,25 @@ has found in `data/enrichment/`, so later runs only look up new books:
 ```
 
 - **Open Library** gives readers' ratings, plus covers and page counts. It knows
-  English books well and Arabic books poorly.
+  English books well and Arabic books poorly. When its title search finds nothing,
+  it is asked by ISBN, if `data/enrichment/isbns.json` has some for the book (see
+  below).
 - **Neel wa Furat** finds your edition (same publisher) and gives its ISBN, page
   count, cover and current price, plus a link to the book's page there. If it only
   has another edition, the site shows the link and that edition's cover.
   `--retry` looks up again only the books that still have no match or no cover.
 - **Wikipedia** gives the first lines of the book's article, shown under «نبذة» with
   a credit and its licence (CC BY-SA 4.0). Only books with an article get one.
+
+`scripts/goodreads_isbns.py` finds ISBNs for the catalogue's books in the two
+Goodreads datasets in `goodreads/` and `goodreads2/` and writes them to
+`data/enrichment/isbns.json`. Run it before the Open Library lookup after adding
+books. The datasets and the ISBNs stay on this Mac: the datasets' terms do not allow
+publishing them, so they only help find books on Open Library.
+
+```bash
+.venv/bin/python -I scripts/goodreads_isbns.py
+```
 
 A book with no cover gets one drawn by the page. If `site/config.json` has a
 `googleBooksKey`, each visitor's browser also asks Google Books for those books as

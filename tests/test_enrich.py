@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import build_data as bd  # noqa: E402
 import enrich  # noqa: E402
+import goodreads_isbns  # noqa: E402
 
 
 class AuthorMatchTest(unittest.TestCase):
@@ -150,6 +151,41 @@ class WikipediaArticleTest(unittest.TestCase):
                 return enrich._first_article(book, title, "ar", ["Q1"])
         self.assertIsNone(find("عبقرية عمر"))
         self.assertEqual(find("عبقريات العقاد الإسلامية")["page"], "عبقريات العقاد الإسلامية")
+
+
+class OpenLibraryIsbnTest(unittest.TestCase):
+    """Open Library asked by an ISBN from the Goodreads datasets, with no network."""
+    BOOK = bd.Book(1, "One Summer: America 1927", "Bill Bryson", "", "", "", "1-1", "")
+
+    def lookup(self, doc, edition=None):
+        def answer(url, params, **_):
+            if url == enrich.OL_SEARCH:
+                return {"docs": [doc]} if params.get("q", "").startswith("isbn:") else {"docs": []}
+            return edition or {}
+        with mock.patch.object(enrich, "isbns_for", return_value=["9780767919401"]), \
+                mock.patch.object(enrich, "get_json", side_effect=answer), mock.patch.object(enrich, "time"):
+            return enrich.openlibrary_lookup(self.BOOK)["match"]
+
+    def test_an_isbn_finds_the_work_the_title_search_missed(self):
+        doc = {"key": "/works/OL1W", "title": "One Summer", "author_name": ["Bill Bryson"],
+               "ratings_average": 4.42, "ratings_count": 12}
+        found = self.lookup(doc, {"works": [{"key": "/works/OL1W"}], "covers": [-1, 123]})
+        self.assertEqual((found["work"], found["via"], found["cover"], found["rating"]), ("/works/OL1W", "isbn", 123, 4.42))
+        cached = {"title": "One Summer: America 1927", "author": "Bill Bryson"}
+        self.assertTrue(enrich.SOURCES["openlibrary"][3](cached, found))  # kept on the next run
+        # Another work's edition gives no cover; another author or another book, no match.
+        self.assertIsNone(self.lookup(doc, {"works": [{"key": "/works/OL2W"}], "covers": [123]})["cover"])
+        self.assertIsNone(self.lookup({**doc, "author_name": ["Someone Else"]}))
+        self.assertIsNone(self.lookup({**doc, "title": "A Short History of Nearly Everything"}))
+
+    def test_goodreads_isbns_are_cleaned_and_need_an_author(self):
+        self.assertEqual(goodreads_isbns.clean_isbn("978-0-09-944842-6"), "9780099448426")
+        self.assertEqual(goodreads_isbns.clean_isbn("014044926x"), "014044926X")
+        self.assertIsNone(goodreads_isbns.clean_isbn(""))
+        self.assertIsNone(goodreads_isbns.clean_isbn("12345"))
+        books = [("k1", bd.Book(1, "كتاب التلوين: مستوى أول", "", "", "", "", "1-1", "")),
+                 ("k2", bd.Book(2, "لغز الموت", "مصطفى محمود", "", "", "", "1-1", ""))]
+        self.assertEqual([w[0] for ws in goodreads_isbns.catalogue_index(books).values() for w in ws], ["k2"])
 
 
 class StoreCardTest(unittest.TestCase):

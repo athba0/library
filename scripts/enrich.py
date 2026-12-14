@@ -199,12 +199,55 @@ def get_json(url: str, params: dict, user_agent: str = USER_AGENT) -> dict:
 # --- Open Library ---------------------------------------------------------------
 
 OL_SEARCH = "https://openlibrary.org/search.json"
+OL_EDITION = "https://openlibrary.org/isbn/{}.json"
 OL_FIELDS = "key,title,author_name,number_of_pages_median,cover_i,ratings_average,ratings_count,language"
+_ISBNS: dict[str, list[str]] | None = None
+
+
+def isbns_for(book: bd.Book) -> list[str]:
+    """ISBNs for the book's work from data/enrichment/isbns.json, which
+    scripts/goodreads_isbns.py finds in the Goodreads datasets on this Mac. They are
+    only used to ask Open Library; nothing from Goodreads is published."""
+    global _ISBNS
+    if _ISBNS is None:
+        _ISBNS = {k: v.get("isbns", []) for k, v in read_cache("isbns").items()}
+    return _ISBNS.get(bd.lookup_key(book.title, book.author), [])
+
+
+def _ol_match(doc: dict, via: str = "title") -> dict:
+    return {
+        "work": doc.get("key"),
+        "title": doc.get("title"),
+        "authors": doc.get("author_name") or [],
+        "pages": doc.get("number_of_pages_median"),
+        "cover": doc.get("cover_i"),
+        "rating": round(doc["ratings_average"], 2) if doc.get("ratings_average") else None,
+        "ratings": doc.get("ratings_count") or 0,
+        "via": via,
+    }
+
+
+def edition_cover(isbns: list[str], work: str | None) -> int | None:
+    """A cover of one of these editions, if the edition belongs to `work`. Open Library
+    shows one cover per work and leaves it empty when its chosen edition has none."""
+    for isbn in isbns[:3]:
+        time.sleep(1)
+        try:
+            edition = get_json(OL_EDITION.format(isbn), {})
+        except urllib.error.HTTPError:
+            continue
+        if work and work in [w.get("key") for w in edition.get("works", [])]:
+            cover = next((c for c in edition.get("covers", []) if isinstance(c, int) and c > 0), None)
+            if cover:
+                return cover
+    return None
 
 
 def openlibrary_lookup(book: bd.Book) -> dict:
-    """Best matching work on Open Library, or {"match": None}."""
+    """Best matching work on Open Library, or {"match": None}. Searched by title and
+    author, then by the work's ISBNs (see isbns_for)."""
     title, author = book.title, book.author
+    isbns = isbns_for(book)
     query_title = bd._BRACKETS.sub("", title).split(" / ")[0].strip()
     attempts = [{"title": query_title, "author": author}] if author else []
     attempts.append({"title": query_title})
@@ -213,18 +256,25 @@ def openlibrary_lookup(book: bd.Book) -> dict:
         for doc in data.get("docs", []):
             if (title_matches(title, doc.get("title", ""), in_series(title, author))
                     and author_matches(author, doc.get("author_name") or [])):
-                return {
-                    "match": {
-                        "work": doc.get("key"),
-                        "title": doc.get("title"),
-                        "authors": doc.get("author_name") or [],
-                        "pages": doc.get("number_of_pages_median"),
-                        "cover": doc.get("cover_i"),
-                        "rating": round(doc["ratings_average"], 2) if doc.get("ratings_average") else None,
-                        "ratings": doc.get("ratings_count") or 0,
-                    }
-                }
+                match = _ol_match(doc)
+                if not match["cover"] and isbns:
+                    match["cover"] = edition_cover(isbns, doc.get("key"))
+                return {"match": match}
         time.sleep(1)
+    # The title search can miss a work an ISBN finds («One Summer: America 1927» is
+    # «One Summer» there). Open Library files some editions under the wrong work (the
+    # manga of «The Life-Changing Magic of Tidying Up» under the book), so the title
+    # and author must agree here too.
+    for isbn in isbns[:3]:
+        data = get_json(OL_SEARCH, {"q": f"isbn:{isbn}", "fields": OL_FIELDS, "limit": 1})
+        time.sleep(1)
+        for doc in data.get("docs", []):
+            if (title_matches(title, doc.get("title", ""), in_series(title, author))
+                    and author_matches(author, doc.get("author_name") or [])):
+                match = _ol_match(doc, via="isbn")
+                if not match["cover"]:
+                    match["cover"] = edition_cover([isbn], doc.get("key"))
+                return {"match": match}
     return {"match": None}
 
 
