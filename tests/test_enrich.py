@@ -2,6 +2,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -84,7 +85,86 @@ class VolumesAndSetsTest(unittest.TestCase):
         self.assertFalse(enrich.truncated_title_matches("مدن الملح: التيه", "مدن الملح - الجزء ال...", series=True))
 
 
+class WikipediaExcerptTest(unittest.TestCase):
+    def test_whole_sentences_up_to_the_limit(self):
+        short = "الهورلا هي قصة رعب قصيرة ألّفها الكاتب الفرنسي غي دو موباسان سنة 1887م."
+        self.assertEqual(enrich.excerpt(short), short)
+        sentence = "هذه جملة طويلة بعض الشيء عن الكتاب وموضوعه. "
+        text = sentence * 20
+        out = enrich.excerpt(text)
+        self.assertLessEqual(len(out), enrich.EXCERPT_MAX)
+        self.assertTrue(out.endswith("."))
+        one_long = "كلمة " * 200
+        out = enrich.excerpt(one_long)
+        self.assertTrue(out.endswith("…"))
+        self.assertLessEqual(len(out), enrich.EXCERPT_MAX + 1)
+
+
+class WikipediaArticleTest(unittest.TestCase):
+    """_first_article with Wikidata and Wikipedia answered here, not over the network."""
+    NOVEL = {"claims": {"P31": [{"mainsnak": {"datavalue": {"value": {"id": "Q7725634"}}}}],
+                        "P50": [{"mainsnak": {"datavalue": {"value": {"id": "Q2"}}}}]},
+             "labels": {"ar": {"value": "عالم بلا خرائط"}}, "sitelinks": {"arwiki": {"title": "عالم بلا خرائط"}}}
+    AUTHOR = {"labels": {"ar": {"value": "عبد الرحمن منيف"}}}
+
+    def first_article(self, summary):
+        def entities(ids, props):
+            return {"Q1": self.NOVEL} if "Q1" in ids else {"Q2": self.AUTHOR}
+        book = bd.Book(1, "عالم بلا خرائط", "عبد الرحمن منيف", "", "", "رواية", "1-1", "")
+        with mock.patch.object(enrich, "_entities", entities), mock.patch.object(enrich, "time"), \
+                mock.patch.object(enrich, "get_json", return_value=summary):
+            return enrich._first_article(book, book.title, "ar", ["Q1"])
+
+    def test_a_sitelink_that_redirects_elsewhere_is_not_the_book(self):
+        text = "عالم بلا خرائط رواية مشتركة كتبها عبد الرحمن منيف وجبرا إبراهيم جبرا، صدرت سنة 1982."
+        found = self.first_article({"type": "standard", "title": "عالم بلا خرائط", "extract": text,
+                                    "titles": {"normalized": "عالم بلا خرائط"}})
+        self.assertEqual(found["page"], "عالم بلا خرائط")
+        listing = "هذه قائمة ببعض مؤلفات الكاتب الفلسطيني جبرا إبراهيم جبرا، مرتبة حسب سنة النشر."
+        self.assertIsNone(self.first_article({"type": "standard", "title": "قائمة مؤلفات جبرا إبراهيم جبرا",
+                                              "extract": listing,
+                                              "titles": {"normalized": "قائمة مؤلفات جبرا إبراهيم جبرا"}}))
+        # Another item for the novel links straight to the list page.
+        self.NOVEL = {**self.NOVEL, "sitelinks": {"arwiki": {"title": "قائمة مؤلفات جبرا إبراهيم جبرا"}}}
+        self.assertIsNone(self.first_article({"type": "standard", "title": "قائمة مؤلفات جبرا إبراهيم جبرا",
+                                              "extract": listing,
+                                              "titles": {"normalized": "قائمة مؤلفات جبرا إبراهيم جبرا"}}))
+
+
+    def test_a_series_is_the_book_only_under_its_own_name(self):
+        series = {"claims": {"P31": [{"mainsnak": {"datavalue": {"value": {"id": "Q277759"}}}}],
+                             "P50": [{"mainsnak": {"datavalue": {"value": {"id": "Q2"}}}}]},
+                  "labels": {"ar": {"value": "عبقريات العقاد الإسلامية"}},
+                  "aliases": {"ar": [{"value": "عبقرية عمر"}, {"value": "عبقرية محمد"}]},
+                  "sitelinks": {"arwiki": {"title": "عبقريات العقاد الإسلامية"}}}
+        summary = {"type": "standard", "title": "عبقريات العقاد الإسلامية",
+                   "titles": {"normalized": "عبقريات العقاد الإسلامية"},
+                   "extract": "عبقريات العقاد الإسلامية هي سلسلة من مؤلفات الكاتب عباس محمود العقاد."}
+        author = {"labels": {"ar": {"value": "عباس محمود العقاد"}}}
+
+        def find(title):
+            book = bd.Book(1, title, "عباس محمود العقاد", "", "", "", "1-1", "")
+            with mock.patch.object(enrich, "_entities", lambda ids, props: {"Q1": series} if "Q1" in ids
+                                   else {"Q2": author}), \
+                    mock.patch.object(enrich, "time"), mock.patch.object(enrich, "get_json", return_value=summary):
+                return enrich._first_article(book, title, "ar", ["Q1"])
+        self.assertIsNone(find("عبقرية عمر"))
+        self.assertEqual(find("عبقريات العقاد الإسلامية")["page"], "عبقريات العقاد الإسلامية")
+
+
 class StoreCardTest(unittest.TestCase):
+    def test_full_author_from_the_book_page(self):
+        page = ('<script type="application/ld+json">{"@type": "Book", "name": "الوزير المرافق",'
+                ' "author": {"@type": "Person", "name": "لـ غازي بن عبد الرحمن القصيبي"}}</script>')
+        self.assertEqual(enrich.nwf_authors(page), "غازي بن عبد الرحمن القصيبي")
+        # The search result had cut it to «غازي بن عبد الرحم...», which does not match.
+        self.assertFalse(enrich.author_matches("غازي القصيبي", ["غازي بن عبد الرحم..."]))
+        self.assertTrue(enrich.author_matches("غازي القصيبي", [enrich.nwf_authors(page)]))
+        two = ('<script type="application/ld+json">{"@type": "Book", "author": [{"name": "لـ أ"},'
+               ' {"name": "لـ ب"}]}</script>')
+        self.assertEqual(enrich.nwf_authors(two), "أ، ب")
+        self.assertEqual(enrich.nwf_authors("<html></html>"), "")
+
     def test_full_title_markup_is_removed(self):
         self.assertEqual(enrich.text_of("<t style='display: inline-block; direction: ltr;'>روميو وجولييت</t>"),
                          "روميو وجولييت")

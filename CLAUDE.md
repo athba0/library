@@ -116,7 +116,8 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   turns them on (`config.showWishlistPrices`). **He turned them on (13 Dec 2026)**,
   so the estimated max price is published. Prices paid and totals never are.
 - The build's `audit()` enforces this list: it fails if a record has a field
-  outside the allowed set, if Notes text appears in the output, or if the book
+  outside the allowed set, if Notes text appears in the output (outside a Wikipedia
+  excerpt, which may quote a series name that is also a note), or if the book
   count includes Unconfirmed rows.
 - No names, addresses or contact details of the owner anywhere on the site.
 - Extra details (decided 13 Dec 2026): ISBN, page count, cover, rating with its vote
@@ -127,6 +128,18 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   edition (same publisher), and always with its currency. It is never what Nasser paid.
 - Publishers' descriptions are copyrighted. Do not copy them into the site or the repo;
   the store link is how a visitor reads one.
+- Descriptions (decided 14 Dec 2026): a short excerpt from the book's Wikipedia article,
+  shown folded under «نبذة» with a link to the article and to CC BY-SA 4.0, the
+  licence it is quoted under. Only books with an article get one. The audit rejects a
+  description that is not from ar/en.wikipedia.org or is longer than an excerpt.
+- Covers for books with none (decided 14 Dec 2026): the page draws one (title on a
+  category colour). If `googleBooksKey` is set in `site/config.json`, the visitor's
+  browser then asks Google Books live for each such book as it scrolls into view
+  (`site/js/covers.js`). Google's API terms forbid storing what the API returns, so
+  Google covers are never written to the JSON, the caches or the repo. Each Google
+  cover links to its Google Books page and is credited «الغلاف من Google Books», as
+  Google's branding rules require. The key is a browser key: it is public by design and
+  must be restricted to the site's address and the Books API.
 
 ## Extra details (`scripts/enrich.py`)
 
@@ -166,6 +179,29 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   none) are used. The store shows prices in the visitor's currency (QAR from Qatar).
   It has no robots.txt and its policy page says nothing about automated access
   (checked 13 Dec 2026).
+- Search results cut author names short («غازي بن عبد الرحم...»), often before the
+  surname. When a result's title matches but its shortened author does not, the
+  book's page is read for the full name (at most three pages per search).
+- When the chosen listing has no picture, another matching edition's cover is kept as
+  `otherCover` and used last.
+- `--retry` looks up again only the cached books with no match or no cover.
+- `scripts/enrich.py wikipedia` finds each work on Wikidata (label search, then
+  Wikipedia's full-text search), keeps an item only if it has an author (P50) who
+  passes `author_matches()`, a title that passes `title_matches()`, is not a film,
+  person, series of episodes or the like (`NOT_BOOKS`), and has an article in the
+  book's language or English. Three traps found in the first full run (14 Dec 2026):
+  a sitelink can redirect elsewhere (Brida → Paulo Coelho), so a summary whose title
+  differs from the sitelink is refused; Wikidata links some books to a list of the
+  author's works, so `قائمة …`/`List of …` pages are refused; a book series item
+  carries its books' titles as aliases (عبقرية عمر → عبقريات العقاد الإسلامية), so a
+  series (`SERIES_KINDS`) counts only under its own label or page title.
+  It stores the article's first sentences, at most 400
+  characters (`excerpt()`), in `data/enrichment/wikipedia.json`. Books with no author
+  are skipped. Requests are read-only and one at a time; `maxlag` is not sent, because
+  it refuses reads whenever Wikidata's query service lags. Wikimedia allows anonymous
+  scripts 10 requests a minute and identified ones 200, so these requests (and only
+  these) send a User-Agent naming the public repo as the contact, as Nasser agreed
+  (14 Dec 2026).
 - Do not scrape Goodreads (its terms forbid it). aseeralkotb.com asks bots to use
   its `/.well-known/search` endpoint instead of crawling pages, and its pages sit
   behind a JavaScript bot check: do not work around that check. diwanegypt.com is

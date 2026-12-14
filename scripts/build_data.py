@@ -52,7 +52,10 @@ PRIORITIES = ("High", "Medium", "Low")
 
 # What may appear in the published JSON. Anything else fails the audit.
 BOOK_FIELDS = {"id", "title", "author", "vol", "publisher", "category", "lang", "shelf", "key",
-               "isbn", "pages", "price", "currency", "cover", "store", "rating", "ratings", "read"}
+               "isbn", "pages", "price", "currency", "cover", "store", "rating", "ratings", "read", "about"}
+ABOUT_FIELDS = {"text", "url", "title", "lang"}  # a Wikipedia excerpt (CC BY-SA 4.0), see enrich.py
+ABOUT_MAX = 401  # enrich.EXCERPT_MAX plus a closing "…"
+WIKIPEDIA = ("https://ar.wikipedia.org/wiki/", "https://en.wikipedia.org/wiki/")
 WISH_FIELDS = {"id", "title", "author", "priority", "price", "bought", "owned"}
 
 DEFAULT_CONFIG = {
@@ -353,7 +356,7 @@ def split_volumes(books: list[Book]) -> set[str]:
 
 
 def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = frozenset()) -> dict:
-    """ISBN, pages, cover, price, store link and rating, where a source matched the book.
+    """ISBN, pages, cover, price, store link, rating and Wikipedia excerpt, where a source matched the book.
 
     Neel wa Furat is matched per edition (same publisher) or, failing that, per work.
     Only an edition match gives the ISBN, page count and price; a work match gives the
@@ -374,7 +377,8 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
     pages = edition.get("pages") or ol.get("pages")
     if pages:
         out["pages"] = int(pages)
-    cover = edition.get("cover") or (OL_COVER.format(int(ol["cover"])) if ol.get("cover") else None) or store.get("cover")
+    cover = (edition.get("cover") or (OL_COVER.format(int(ol["cover"])) if ol.get("cover") else None)
+             or store.get("cover") or store.get("otherCover"))  # the last is another edition's
     if cover:
         out["cover"] = cover
     if config["showRetailPrices"] and edition.get("price") and edition.get("currency"):
@@ -385,6 +389,10 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
     if ol.get("rating") and (ol.get("ratings") or 0) >= config["minRatings"]:
         out["rating"] = round(float(ol["rating"]), 2)
         out["ratings"] = int(ol["ratings"])
+    wiki = enrichment.get("wikipedia", {}).get(work) or {}
+    if wiki.get("text") and wiki.get("url"):
+        out["about"] = {"text": wiki["text"], "url": wiki["url"], "title": wiki.get("page") or wiki.get("title", ""),
+                        "lang": wiki.get("lang", "ar")}
     return out
 
 
@@ -467,7 +475,8 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         f"  Extra details: {sum('rating' in b for b in books)} books with a rating, "
         f"{sum('cover' in b for b in books)} with a cover, {sum('pages' in b for b in books)} with a page count, "
         f"{sum('isbn' in b for b in books)} with an ISBN, {sum('price' in b for b in books)} with a price, "
-        f"{sum('store' in b for b in books)} linked to Neel wa Furat. "
+        f"{sum('store' in b for b in books)} linked to Neel wa Furat, "
+        f"{sum('about' in b for b in books)} with a Wikipedia excerpt. "
         f"{sum(b.read for b in rows)} marked as read.",
         f"Wishlist: {len(items)} items, {sum(w.bought for w in wishes)} bought, "
         f"{sum('owned' in i for i in items)} already in the library.",
@@ -506,6 +515,14 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
             problems.append(f"Book {record.get('title')!r} has a price with no currency")
         if "read" in record and not config["showReadStatus"]:
             problems.append("Read status is published although showReadStatus is false")
+        about = record.get("about")
+        if about is not None:
+            if not isinstance(about, dict) or set(about) - ABOUT_FIELDS:
+                problems.append(f"Book {record.get('title')!r} has an unexpected description: {about!r}")
+            elif not str(about.get("url", "")).startswith(WIKIPEDIA):
+                problems.append(f"Book {record.get('title')!r} has a description that is not from Wikipedia")
+            elif len(about.get("text", "")) > ABOUT_MAX:
+                problems.append(f"Book {record.get('title')!r} has a description longer than an excerpt")
     for item in wishlist_doc.get("items", []):
         extra = set(item) - WISH_FIELDS
         if extra:
@@ -516,7 +533,12 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
         expected = sum(b.shelf != UNCONFIRMED for b in rows) if config["excludeUnconfirmed"] else len(rows)
         if books_doc["count"] != expected or len(books_doc["books"]) != expected:
             problems.append(f"Expected {expected} published books, got {len(books_doc['books'])}")
-        text = json.dumps([books_doc, wishlist_doc], ensure_ascii=False)
+        # A Wikipedia excerpt may happen to quote a note (a series name, say). It comes
+        # from Wikipedia, not from the Notes column, and is checked above, so it is
+        # left out of this search.
+        books = [{**r, "about": {**r["about"], "text": ""}} if isinstance(r.get("about"), dict) else r
+                 for r in books_doc["books"]]
+        text = json.dumps([{**books_doc, "books": books}, wishlist_doc], ensure_ascii=False)
         for b in rows:
             if len(b.notes) >= 12 and b.notes in text:
                 problems.append(f"The Notes of Catalogue row {b.row} appear in the output")

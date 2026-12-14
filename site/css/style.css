@@ -334,7 +334,7 @@ select { padding: 0.4rem 0.6rem; inline-size: 100%; }
 
 /* A cover sits at the start of the card; the text runs beside it. If the
    image fails to load it removes itself and the card closes up. */
-.book:has(> .cover) { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 0.8rem; }
+.book:has(> .cover) { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 0.8rem; align-content: start; }
 .book:has(> .cover) > :not(.cover) { grid-column: 2; }
 .cover {
   grid-column: 1;
@@ -345,6 +345,53 @@ select { padding: 0.4rem 0.6rem; inline-size: 100%; }
   border-radius: 4px;
   background: var(--chip-bg);
 }
+
+/* A cover drawn for a book with no picture: the title on a coloured board, with a
+   darker band for the spine. Decorative; the title is also in the card. */
+.drawn-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 5px 6px 9px;
+  color: #fff;
+  background: var(--tone);
+  box-shadow: inset 4px 0 0 rgb(0 0 0 / 0.22), inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  overflow: hidden;
+}
+[dir="rtl"] .drawn-cover { padding: 6px 9px 6px 5px; box-shadow: inset -4px 0 0 rgb(0 0 0 / 0.22), inset 0 0 0 1px rgb(0 0 0 / 0.08); }
+.drawn-cover span {
+  font-size: 0.6rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tone-0 { --tone: #8a3322; }
+.tone-1 { --tone: #1f4e4a; }
+.tone-2 { --tone: #5b5523; }
+.tone-3 { --tone: #2f3e6b; }
+.tone-4 { --tone: #6b4428; }
+.tone-5 { --tone: #5d2e4f; }
+
+/* A Google Books cover is a link to the book's page there (Google's branding rules). */
+.cover-link { display: block; overflow: hidden; }
+.cover-link img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.google-credit { font-size: 0.8rem; line-height: 1.5; border-radius: 999px; padding: 0.1rem 0.6rem;
+  white-space: nowrap; border: 1px solid var(--border); color: var(--muted); text-decoration: none; }
+.google-credit:hover { text-decoration: underline; }
+
+/* «نبذة»: a Wikipedia excerpt, folded until asked for. */
+.about { margin-block-start: 0.5rem; }
+.about summary { cursor: pointer; color: var(--accent); font-size: 0.85rem; font-weight: 500; inline-size: fit-content; }
+.about p { margin-block: 0.4rem 0; font-size: 0.9rem; line-height: 1.7; color: var(--text); }
+.about .about-credit { font-size: 0.75rem; color: var(--muted); }
+.about .about-credit a { color: var(--muted); }
+.about .about-credit a[lang="en"] { white-space: nowrap; }
 
 /* Read next ---------------------------------------------------------------- */
 

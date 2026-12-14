@@ -50,9 +50,24 @@ export function bookItem(book, { compact = false, withShelf = true } = {}) {
   }
 
   // Covers are linked from Open Library or Neel wa Furat, never copied; no referrer is sent.
-  const cover = !compact && book.cover
-    ? `<img class="cover" src="${esc(book.cover)}" alt="" loading="lazy" decoding="async"
-         referrerpolicy="no-referrer" width="56" height="84" onerror="this.remove()">`
+  // A book without one gets a cover drawn here, which covers.js may swap for Google's.
+  let cover = '';
+  if (!compact) {
+    cover = book.cover
+      ? `<img class="cover" src="${esc(book.cover)}" alt="" loading="lazy" decoding="async"
+           referrerpolicy="no-referrer" width="56" height="84" onerror="this.remove()">`
+      : `<div class="cover drawn-cover tone-${tone(book.category)}" data-id="${esc(book.id)}" aria-hidden="true">
+           <span dir="auto">${esc(String(book.title).split(' / ')[0])}</span></div>`;
+  }
+
+  // A few lines from the book's Wikipedia article, quoted under its licence.
+  const about = !compact && book.about
+    ? `<details class="about"><summary>${esc(t('about'))}</summary>
+         <p lang="${esc(book.about.lang)}" dir="auto">${esc(book.about.text)}</p>
+         <p class="about-credit">${t('aboutCredit', `<a href="${esc(book.about.url)}" target="_blank" rel="noopener noreferrer"
+           lang="${esc(book.about.lang)}" dir="auto">${esc(book.about.title)}</a>`)}
+           · <a href="${esc(t('licenseUrl'))}" target="_blank" rel="noopener noreferrer" lang="en">CC BY-SA 4.0</a></p>
+       </details>`
     : '';
 
   return `<li class="book${compact ? ' compact' : ''}">
@@ -61,7 +76,15 @@ export function bookItem(book, { compact = false, withShelf = true } = {}) {
     ${book.author ? `<p class="book-by" dir="auto">${esc(book.author)}</p>` : ''}
     ${meta.length ? `<p class="book-meta">${meta.join('<span aria-hidden="true"> · </span>')}</p>` : ''}
     ${tags.length ? `<p class="book-tags">${tags.join('')}</p>` : ''}
+    ${about}
   </li>`;
+}
+
+// One of six cover colours, the same for every book in a category.
+function tone(category = '') {
+  let hash = 0;
+  for (const ch of String(category)) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return hash % 6;
 }
 
 // Renders a long list a chunk at a time as the reader scrolls.

@@ -97,6 +97,11 @@ to check titles before he buys.
 - Shelf locations: shown.
 - Wishlist prices: shown (`showWishlistPrices: true`).
 - "Spare copies" page: not built. The "2 copies" badge was removed too (14 Dec 2026): the site does not say how many copies there are.
+- Covers for every book (14 Dec 2026): a drawn cover where no picture is known, replaced
+  live by a Google Books cover when the visitor's browser finds one (credited, linked,
+  never stored).
+- Descriptions (14 Dec 2026): Wikipedia excerpts with credit and licence, where an
+  article exists. No publisher blurbs.
 - Address: `https://athba0.github.io/library/`, with no custom domain for now.
 - Data: the xlsx stays on Nasser's Mac (gitignored). The build runs locally, and only
   `site/data/*.json` is committed. Actions only tests and deploys. This replaces the

@@ -3,6 +3,7 @@
 
     python3 scripts/enrich.py openlibrary   # rating, pages, cover from Open Library
     python3 scripts/enrich.py neelwafurat   # price, ISBN, pages, cover, link from Neel wa Furat
+    python3 scripts/enrich.py wikipedia     # a few lines from the book's Wikipedia article
 
 Each source keeps its own cache file (data/enrichment/<source>.json), so a run
 can be stopped and resumed and never repeats a lookup. Open Library is looked up
@@ -13,7 +14,8 @@ scripts/build_data.py reads the caches and adds the matched details to the site.
 Lookups are slow on purpose: one request at a time, with a pause between them.
 Nothing about the owner is sent: only book titles and author surnames.
 Publishers' descriptions are not collected: they are copyrighted, and the site
-links to the store's page instead.
+links to the store's page instead. Wikipedia's text is CC BY-SA 4.0, so a short
+excerpt is kept and the site credits the article and the licence.
 """
 from __future__ import annotations
 
@@ -167,9 +169,10 @@ def author_matches(our_author: str, their_names: list[str]) -> bool:
 
 # --- HTTP ---------------------------------------------------------------------
 
-def get_text(url: str, params: dict, accept: str = "text/html", timeout: int = 30) -> str:
+def get_text(url: str, params: dict, accept: str = "text/html", timeout: int = 30,
+             user_agent: str = USER_AGENT) -> str:
     full = url + "?" + urllib.parse.urlencode(params)
-    request = urllib.request.Request(full, headers={"User-Agent": USER_AGENT, "Accept": accept})
+    request = urllib.request.Request(full, headers={"User-Agent": user_agent, "Accept": accept})
     for attempt in range(4):
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -189,8 +192,8 @@ def get_text(url: str, params: dict, accept: str = "text/html", timeout: int = 3
     raise RuntimeError("unreachable")
 
 
-def get_json(url: str, params: dict) -> dict:
-    return json.loads(get_text(url, params, accept="application/json"))
+def get_json(url: str, params: dict, user_agent: str = USER_AGENT) -> dict:
+    return json.loads(get_text(url, params, accept="application/json", user_agent=user_agent))
 
 
 # --- Open Library ---------------------------------------------------------------
@@ -225,12 +228,170 @@ def openlibrary_lookup(book: bd.Book) -> dict:
     return {"match": None}
 
 
+# --- Wikipedia (via Wikidata) ---------------------------------------------------
+# The book is found on Wikidata, which says what an item is and who wrote it, so a
+# film, a person or another author's book of the same name is not taken. The excerpt
+# comes from the article in the book's own language, or else the English one.
+
+WD_API = "https://www.wikidata.org/w/api.php"
+WIKI_API = "https://{}.wikipedia.org/w/api.php"
+WIKI_SUMMARY = "https://{}.wikipedia.org/api/rest_v1/page/summary/{}"
+WIKI_PAUSE = 0.5
+# Wikimedia lets an anonymous script make 10 requests a minute, or 200 if its
+# User-Agent gives a contact page (Wikimedia APIs/Rate_limits, checked 14 Dec 2026).
+# Nasser agreed to name the public repository as the contact.
+WIKI_USER_AGENT = (f"LibraryCatalogueBot/0.4 (https://github.com/athba0/library) "
+                   f"python-urllib/{sys.version_info.major}.{sys.version_info.minor}")
+EXCERPT_MAX = 400  # characters; whole sentences where possible
+LIST_PAGES = ("قائمة ", "List of ", "Lists of ")  # a list of works is never about one book
+# Items that share a book's title and author but are not the book.
+NOT_BOOKS = {"Q5", "Q11424", "Q5398426", "Q24856", "Q7889", "Q482994", "Q7366", "Q134556",
+             "Q506240", "Q21191270", "Q1259759", "Q202866", "Q4167410"}
+# A book series (Q277759) or novel series (Q1667921) is the book only under its own
+# name: its aliases may be the titles of the books in it (عبقرية عمر, عبقرية محمد are
+# aliases of عبقريات العقاد الإسلامية).
+SERIES_KINDS = {"Q277759", "Q1667921"}
+_ARABIC = re.compile("[\u0600-\u06FF]")
+_SENTENCE_END = re.compile(r"(?<=[.!?؟])\s+")
+
+
+def wiki_get(url: str, params: dict) -> dict:
+    """Read-only requests, one at a time. (maxlag is for bots that edit; it also
+    refuses reads whenever Wikidata's query service lags, which is often.)"""
+    data = get_json(url, {**params, "format": "json"}, user_agent=WIKI_USER_AGENT)
+    if "error" in data:
+        raise RuntimeError(data["error"].get("info", "Wikimedia API error"))
+    return data
+
+
+def excerpt(text: str) -> str:
+    """The first sentences of `text`, at most EXCERPT_MAX characters."""
+    text = " ".join(text.split())
+    if len(text) <= EXCERPT_MAX:
+        return text
+    out = ""
+    for sentence in _SENTENCE_END.split(text):
+        if out and len(out) + 1 + len(sentence) > EXCERPT_MAX:
+            break
+        out = f"{out} {sentence}".strip()
+    if len(out) > EXCERPT_MAX:
+        out = out[:EXCERPT_MAX].rsplit(" ", 1)[0].rstrip("،,;؛:") + "…"
+    return out
+
+
+def _claim_ids(entity: dict, prop: str) -> list[str]:
+    ids = []
+    for claim in entity.get("claims", {}).get(prop, []):
+        value = claim.get("mainsnak", {}).get("datavalue", {}).get("value")
+        if isinstance(value, dict) and value.get("id"):
+            ids.append(value["id"])
+    return ids
+
+
+def _names(entity: dict) -> list[str]:
+    names = [v["value"] for v in entity.get("labels", {}).values()]
+    names += [a["value"] for values in entity.get("aliases", {}).values() for a in values]
+    return names
+
+
+def _entities(ids: list[str], props: str) -> dict:
+    if not ids:
+        return {}
+    time.sleep(WIKI_PAUSE)
+    return wiki_get(WD_API, {"action": "wbgetentities", "ids": "|".join(ids[:50]), "props": props,
+                             "languages": "ar|en"}).get("entities", {})
+
+
+def _wikidata_ids(title: str, lang: str) -> list[str]:
+    """Wikidata items whose label or alias is like the title."""
+    found = wiki_get(WD_API, {"action": "wbsearchentities", "search": title, "language": lang,
+                              "uselang": lang, "type": "item", "limit": 10})
+    return [hit["id"] for hit in found.get("search", [])]
+
+
+def _article_ids(title: str, lang: str) -> list[str]:
+    """The Wikidata items of the articles a Wikipedia full-text search finds."""
+    pages = wiki_get(WIKI_API.format(lang), {"action": "query", "generator": "search", "gsrsearch": title,
+                                             "gsrnamespace": 0, "gsrlimit": 5, "prop": "pageprops",
+                                             "ppprop": "wikibase_item"})
+    ranked = sorted(pages.get("query", {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
+    return [p["pageprops"]["wikibase_item"] for p in ranked if p.get("pageprops", {}).get("wikibase_item")]
+
+
+def wikipedia_lookup(book: bd.Book) -> dict:
+    """A few lines from the Wikipedia article about this book, or {"match": None}."""
+    if not book.author:
+        return {"match": None}  # a title alone is too easy to get wrong
+    title = bd._BRACKETS.sub("", book.title).split(" / ")[0].strip()
+    lang = "ar" if _ARABIC.search(title) else "en"
+    checked: set[str] = set()
+    for search in (_wikidata_ids, _article_ids):
+        ids = [i for i in search(title, lang) if i not in checked]
+        checked.update(ids)
+        match = _first_article(book, title, lang, ids)
+        if match:
+            return {"match": match}
+        time.sleep(WIKI_PAUSE)
+    return {"match": None}
+
+
+def _first_article(book: bd.Book, title: str, lang: str, ids: list[str]) -> dict | None:
+    """The first of `ids` that is this book (same title and author, not a film or a
+    person) and has an article, with the excerpt."""
+    series = in_series(book.title, book.author)
+    items = _entities(ids, "labels|aliases|claims|sitelinks")
+    candidates = []
+    for qid in ids:
+        item = items.get(qid, {})
+        kinds = set(_claim_ids(item, "P31"))
+        authors = _claim_ids(item, "P50")
+        sites = item.get("sitelinks", {})
+        if not authors or kinds & NOT_BOOKS or not (f"{lang}wiki" in sites or "enwiki" in sites):
+            continue
+        own = [v["value"] for v in item.get("labels", {}).values()] if kinds & SERIES_KINDS else _names(item)
+        names = own + [re.sub(r"\s*\([^)]*\)$", "", v["title"]) for k, v in sites.items()
+                       if k in (f"{lang}wiki", "enwiki")]
+        label = next((n for n in names if title_matches(book.title, n, series)), None)
+        if label:
+            candidates.append((qid, item, authors, label))
+    if not candidates:
+        return None
+    people = _entities(sorted({a for c in candidates for a in c[2]}), "labels|aliases")
+    for qid, item, authors, label in candidates:
+        names = [n for a in authors for n in _names(people.get(a, {}))]
+        if not author_matches(book.author, names):
+            continue
+        sites = item["sitelinks"]
+        wiki = lang if f"{lang}wiki" in sites else "en"
+        page = sites[f"{wiki}wiki"]["title"]
+        time.sleep(WIKI_PAUSE)
+        summary = get_json(WIKI_SUMMARY.format(wiki, urllib.parse.quote(page.replace(" ", "_"), safe="")), {},
+                           user_agent=WIKI_USER_AGENT)
+        text = summary.get("extract") or ""
+        if summary.get("type") != "standard" or len(text) < 40:
+            continue
+        # A sitelink may be a redirect to another page, such as a list of the
+        # author's works (عالم بلا خرائط), whose excerpt is not about this book.
+        if summary.get("titles", {}).get("normalized", summary.get("title")) != page:
+            continue
+        if page.startswith(LIST_PAGES):  # Wikidata sometimes links a book to one
+            continue
+        return {
+            "qid": qid, "title": label, "authors": names, "lang": wiki, "page": summary.get("title") or page,
+            "url": summary.get("content_urls", {}).get("desktop", {}).get("page")
+                   or f"https://{wiki}.wikipedia.org/wiki/{urllib.parse.quote(page.replace(' ', '_'))}",
+            "text": excerpt(text),
+        }
+    return None
+
+
 # --- Neel wa Furat (neelwafurat.com) ---------------------------------------------
 # No robots.txt and no rule against automated access in its policy page, checked
 # 13 Dec 2026. One request at a time, NWF_PAUSE seconds apart.
 
 NWF = "https://www.neelwafurat.com"
 NWF_PAUSE = 1.5
+MAX_PAGES_OPENED = 3  # per search: book pages read to see an author's name in full
 _CARD_ID = re.compile(r"itempage\.aspx\?id=([\w-]+)")
 _CARD_TITLE = re.compile(r"class='book-main'[^>]*>\s*<b[^>]*>\s*<a[^>]*>(.*?)</a>", re.S)
 _CARD_LOCATE = re.compile(r"<div class='author-locate'>(.*?)</div>", re.S)
@@ -264,18 +425,46 @@ def nwf_cards(page: str) -> list[dict]:
     return cards
 
 
-def nwf_item(item_id: str) -> dict:
-    """Full title, ISBN and page count from a book's page."""
-    page = get_text(NWF + "/itempage.aspx", {"id": item_id, "search": "books"})
-    text = text_of(re.sub(r"<script.*?</script>|<style.*?</style>", " ", page, flags=re.S).replace("<", " | <"))
-    out = {}
+_ITEM_PAGES: dict[str, str] = {}
+
+
+def nwf_page(item_id: str) -> str:
+    """A book's page, fetched once per lookup (see neelwafurat_lookup)."""
+    if item_id not in _ITEM_PAGES:
+        _ITEM_PAGES[item_id] = get_text(NWF + "/itempage.aspx", {"id": item_id, "search": "books"})
+    return _ITEM_PAGES[item_id]
+
+
+def nwf_book(page: str) -> dict:
+    """The schema.org Book record on a book's page, or {}."""
     for block in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', page, re.S):
         try:
             data = json.loads(block)
         except ValueError:
             continue
-        if isinstance(data, dict) and data.get("@type") == "Book" and data.get("name"):
-            out["fullTitle"] = text_of(data["name"])  # it may hold <t dir=…> markup
+        if isinstance(data, dict) and data.get("@type") == "Book":
+            return data
+    return {}
+
+
+def nwf_authors(page: str) -> str:
+    """The full author names on a book's page («لـ غازي بن عبد الرحمن القصيبي»).
+    Search results cut them off, often before the surname."""
+    people = nwf_book(page).get("author") or []
+    if isinstance(people, dict):
+        people = [people]
+    names = [re.sub(r"^لـ\s*", "", text_of(p.get("name") or "")) for p in people if isinstance(p, dict)]
+    return "، ".join(n for n in names if n)
+
+
+def nwf_item(item_id: str) -> dict:
+    """Full title, ISBN and page count from a book's page."""
+    page = nwf_page(item_id)
+    text = text_of(re.sub(r"<script.*?</script>|<style.*?</style>", " ", page, flags=re.S).replace("<", " | <"))
+    out = {}
+    data = nwf_book(page)
+    if data.get("name"):
+        out["fullTitle"] = text_of(data["name"])  # it may hold <t dir=…> markup
     isbn = re.search(r"(?:ردمك|ISBN)\s*:?\s*(?:\|\s*)+([0-9Xx-]{10,17})", text)
     pages = re.search(r"(?:عدد الصفحات|الصفحات|Pages)\s*:?\s*(?:\|\s*)+(\d{1,5})\b", text)
     if isbn:
@@ -303,11 +492,24 @@ def neelwafurat_lookup(book: bd.Book) -> dict:
     surname = first_surname(book.author)
     queries = [f"{title} {surname}".strip()] + ([title] if surname else [])
 
+    _ITEM_PAGES.clear()
+    series = in_series(book.title, book.author)
+
     def search(query: str) -> list[dict]:
         page = get_text(NWF + "/locate.aspx", {"search": "books", "entry": query, "Mode": "0"})
-        return [c for c in nwf_cards(page)
-                if truncated_title_matches(book.title, c["title"], in_series(book.title, book.author))
-                and author_matches(book.author, [c["author"]])]
+        found, opened = [], 0
+        for c in nwf_cards(page):
+            if not truncated_title_matches(book.title, c["title"], series):
+                continue
+            if (not author_matches(book.author, [c["author"]]) and c["author"].endswith("...")
+                    and opened < MAX_PAGES_OPENED):
+                # The result cut the author's name short: read it in full on the book's page.
+                opened += 1
+                time.sleep(NWF_PAUSE)
+                c["author"] = nwf_authors(nwf_page(c["id"])) or c["author"]
+            if author_matches(book.author, [c["author"]]):
+                found.append(c)
+        return found
 
     cards = []
     for n, query in enumerate(queries):
@@ -325,8 +527,16 @@ def neelwafurat_lookup(book: bd.Book) -> dict:
         # names, so ask once more for this book's own publisher.
         time.sleep(NWF_PAUSE)
         same = [c for c in search(f"{queries[0]} {publisher}") if bd.same_publisher(book.publisher, c["publisher"])]
-    chosen = sorted(same, key=lambda c: c["price"] is None)[0] if same else cards[0]
+    if same:
+        chosen = sorted(same, key=lambda c: (c["price"] is None, c["cover"] is None))[0]
+    else:
+        chosen = sorted(cards, key=lambda c: c["cover"] is None)[0]
     match = {**chosen, "edition": bool(same)}
+    if not chosen["cover"]:
+        # Another edition's cover is better than none; build_data.py uses it last.
+        other = next((c["cover"] for c in same + cards if c["cover"]), None)
+        if other:
+            match["otherCover"] = other
     if same:
         time.sleep(NWF_PAUSE)
         match.update(nwf_item(chosen["id"]))
@@ -339,6 +549,9 @@ SOURCES = {
     "openlibrary": (lambda b: bd.lookup_key(b.title, b.author), openlibrary_lookup, 1.0,
                     lambda e, m: title_matches(e["title"], m["title"], in_series(e["title"], e["author"]))
                     and author_matches(e["author"], m["authors"])),
+    "wikipedia": (lambda b: bd.lookup_key(b.title, b.author), wikipedia_lookup, WIKI_PAUSE,
+                  lambda e, m: title_matches(e["title"], m["title"], in_series(e["title"], e["author"]))
+                  and author_matches(e["author"], m["authors"]) and not m["page"].startswith(LIST_PAGES)),
     "neelwafurat": (lambda b: bd.edition_key(b.title, b.author, b.publisher), neelwafurat_lookup, NWF_PAUSE,
                     lambda e, m: truncated_title_matches(e["title"], m["title"], in_series(e["title"], e["author"]))
                     and author_matches(e["author"], [m["author"]])),
@@ -390,6 +603,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--xlsx", type=Path, default=bd.DEFAULT_XLSX)
     parser.add_argument("--limit", type=int, help="look up at most N new works")
     parser.add_argument("--refresh", action="store_true", help="look up works that are already cached")
+    parser.add_argument("--retry", action="store_true",
+                        help="look up again the cached books that have no match or no cover")
     args = parser.parse_args(argv)
 
     key, lookup, pause, still_matches = SOURCES[args.source]
@@ -401,7 +616,11 @@ def main(argv: list[str] | None = None) -> int:
     for k in stale:
         print(f"  Cached match no longer passes, looking it up again: {cache[k]['title']!r}", flush=True)
         del cache[k]
-    todo = [(k, b) for k, b in books if args.refresh or k not in cache]
+    def missing(k: str) -> bool:
+        m = cache[k].get("match")
+        return not m or not (m.get("cover") or m.get("otherCover"))
+
+    todo = [(k, b) for k, b in books if args.refresh or k not in cache or (args.retry and missing(k))]
     cached = len(books) - len(todo)
     if args.limit:
         todo = todo[: args.limit]

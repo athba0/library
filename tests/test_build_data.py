@@ -201,6 +201,38 @@ class BuildTest(unittest.TestCase):
         books["books"][0].update(store=bd.NWF_ITEM + "lbb1-2", cover="https://www.neelwafurat.com/images/lb/1.jpg")
         self.assertEqual(bd.audit(books, {"items": []}, {"showRetailPrices": True, "showReadStatus": True}), [])
 
+    def test_wikipedia_excerpt_follows_the_work(self):
+        work = bd.lookup_key("الفقراء", "فيودور دوستويفسكي")
+        enrichment = {"wikipedia": {work: {
+            "qid": "Q1", "title": "الفقراء", "authors": ["فيودور دوستويفسكي"], "lang": "ar", "page": "الفقراء (رواية)",
+            "url": "https://ar.wikipedia.org/wiki/%D8%A7", "text": "الفقراء هي أولى روايات دوستويفسكي."}}}
+        books, _, _ = self.build(enrichment=enrichment)
+        poor = [b for b in books["books"] if b["title"] == "الفقراء"]
+        self.assertEqual(len(poor), 2)
+        for b in poor:  # both copies: the excerpt describes the work
+            self.assertEqual(b["about"], {"text": "الفقراء هي أولى روايات دوستويفسكي.", "lang": "ar",
+                                          "url": "https://ar.wikipedia.org/wiki/%D8%A7", "title": "الفقراء (رواية)"})
+        self.assertEqual(sum("about" in b for b in books["books"]), 2)
+
+    def test_audit_takes_descriptions_from_wikipedia_only(self):
+        about = {"text": "نبذة.", "url": "https://ar.wikipedia.org/wiki/X", "title": "X", "lang": "ar"}
+        books = {"count": 1, "books": [{"id": "x", "title": "t", "about": about}]}
+        self.assertEqual(bd.audit(books, {"items": []}, {}), [])
+        for bad in ({**about, "url": "https://www.neelwafurat.com/itempage.aspx?id=1"},
+                    {**about, "text": "ن" * 600}, {**about, "blurb": "x"}, "text"):
+            books["books"][0]["about"] = bad
+            self.assertEqual(len(bd.audit(books, {"items": []}, {})), 1, bad)
+
+    def test_a_note_quoted_by_a_wikipedia_excerpt_is_not_a_leak(self):
+        note = "الملهاة الفلسطينية"
+        rows = [bd.Book(7, "زمن الخيول البيضاء", "إبراهيم نصر الله", "", "", "رواية", "1-7", note)]
+        about = {"text": f"رواية من سلسلة {note}.", "url": "https://ar.wikipedia.org/wiki/X", "title": "X",
+                 "lang": "ar"}
+        books = {"count": 1, "books": [{"id": "x", "title": "زمن الخيول البيضاء", "about": about}]}
+        self.assertEqual(bd.audit(books, {"items": []}, {}, rows), [])
+        books["books"][0]["category"] = note  # anywhere else, it is
+        self.assertEqual(len(bd.audit(books, {"items": []}, {}, rows)), 1)
+
     def test_publishers_compare_by_their_distinctive_words(self):
         self.assertTrue(bd.same_publisher("دار التنوير", "دار التنوير للطباعة والنشر"))
         self.assertTrue(bd.same_publisher("عصير الكتب", "دار عصير الكتب للنشر والتوزيع"))

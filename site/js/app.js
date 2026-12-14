@@ -2,6 +2,7 @@
 // Routes are hashes so the site works from any folder on GitHub Pages:
 //   #/  #/own  #/next  #/wishlist  #/shelves  #/shelves/3-5  #/stats
 
+import { startCovers } from './covers.js';
 import { data, load } from './data.js';
 import { formatDate, lang, setLang, t } from './i18n.js';
 import * as library from './views/library.js';
@@ -95,6 +96,7 @@ async function boot() {
     return;
   }
   drawChrome();
+  startCovers(view);
   route({ force: true });
   window.addEventListener('hashchange', onNavigate);
 
