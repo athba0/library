@@ -1,0 +1,14 @@
+# The raw export holds Notes, prices and purchase details. It never leaves this Mac:
+# only the cleaned site/data/*.json is committed. See CLAUDE.md.
+data/*.xlsx
+data/*.xls
+data/*.csv
+# Lookup caches from scripts/enrich.py. They list every catalogue title, Unconfirmed ones too.
+data/enrichment/
+~$*.xlsx
+
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.claude/

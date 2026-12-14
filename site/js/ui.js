@@ -1,0 +1,99 @@
+// Small rendering helpers shared by the views.
+
+import { data } from './data.js';
+import { lang, money, t } from './i18n.js';
+
+const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ENTITIES[c]);
+
+export function categoryLabel(category = '') {
+  const labels = data.categories[category];
+  return labels ? labels[lang] : category;
+}
+
+export function bilingualCategory(category = '') {
+  const labels = data.categories[category];
+  return labels ? `${labels.ar} · ${labels.en}` : category;
+}
+
+export function shelfLabel(code) {
+  if (!code) return '';
+  if (code === 'desk') return t('desk');
+  const [cabinet, shelf] = code.split('-');
+  return t('shelf', cabinet, shelf);
+}
+
+const showShelves = () => data.config.showShelves !== false;
+
+// A book in a result list. `compact` drops the publisher and category.
+export function bookItem(book, { compact = false, withShelf = true } = {}) {
+  const meta = [];
+  if (!compact && book.publisher) meta.push(`<span dir="auto">${esc(book.publisher)}</span>`);
+  if (book.vol) meta.push(`<span>${esc(t('vol', book.vol))}</span>`);
+  if (!compact && book.pages) meta.push(`<span>${esc(t('pages', book.pages))}</span>`);
+  if (!compact && book.isbn) meta.push(`<span class="nowrap">${esc(t('isbn'))} <bdi>${esc(book.isbn)}</bdi></span>`);
+  if (book.rating) {
+    meta.push(`<span class="rating" title="${esc(t('ratingSource'))}">${esc(t('rating', book.rating))}
+      <span class="muted">(${esc(t('ratings', book.ratings))})</span></span>`);
+  }
+
+  const tags = [];
+  if (!compact) tags.push(`<span class="chip">${esc(categoryLabel(book.category))}</span>`);
+  if (withShelf && showShelves() && book.shelf) {
+    tags.push(`<a class="shelf-badge" href="#/shelves/${esc(book.shelf)}">${esc(shelfLabel(book.shelf))}</a>`);
+  }
+  if (book.copies) tags.push(`<span class="copies">${esc(t('copies', book.copies))}</span>`);
+  if (book.read) tags.push(`<span class="read-tag">✓ ${esc(t('read'))}</span>`);
+  if (!compact && book.store) {
+    const price = book.price ? ` · ${money(book.price, book.currency)}` : '';
+    tags.push(`<a class="store-link" href="${esc(book.store)}" target="_blank" rel="noopener noreferrer"
+      title="${esc(t('storeTitle'))}">${esc(t('store'))}${esc(price)} <span aria-hidden="true">↗</span></a>`);
+  }
+
+  // Covers are linked from Open Library or Neel wa Furat, never copied; no referrer is sent.
+  const cover = !compact && book.cover
+    ? `<img class="cover" src="${esc(book.cover)}" alt="" loading="lazy" decoding="async"
+         referrerpolicy="no-referrer" width="56" height="84" onerror="this.remove()">`
+    : '';
+
+  return `<li class="book${compact ? ' compact' : ''}">
+    ${cover}
+    <p class="book-title" dir="auto">${esc(book.title)}</p>
+    ${book.author ? `<p class="book-by" dir="auto">${esc(book.author)}</p>` : ''}
+    ${meta.length ? `<p class="book-meta">${meta.join('<span aria-hidden="true"> · </span>')}</p>` : ''}
+    ${tags.length ? `<p class="book-tags">${tags.join('')}</p>` : ''}
+  </li>`;
+}
+
+// Renders a long list a chunk at a time as the reader scrolls.
+export function lazyList(listEl, sentinelEl, render, chunk = 60) {
+  let items = [];
+  let shown = 0;
+
+  const more = () => {
+    const next = items.slice(shown, shown + chunk);
+    listEl.insertAdjacentHTML('beforeend', next.map(render).join(''));
+    shown += next.length;
+    requestAnimationFrame(() => {
+      if (shown < items.length && sentinelEl.getBoundingClientRect().top < innerHeight + 800) more();
+    });
+  };
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (entries[0].isIntersecting && shown < items.length) more();
+    },
+    { rootMargin: '800px 0px' },
+  );
+  observer.observe(sentinelEl);
+
+  return {
+    set(nextItems) {
+      items = nextItems;
+      shown = 0;
+      listEl.innerHTML = '';
+      more();
+    },
+    disconnect: () => observer.disconnect(),
+  };
+}

@@ -1,0 +1,9 @@
+{
+  "siteTitle": { "ar": "مكتبتي", "en": "My Library" },
+  "showWishlistPrices": true,
+  "showShelves": true,
+  "excludeUnconfirmed": true,
+  "showReadStatus": true,
+  "showRetailPrices": true,
+  "minRatings": 1
+}

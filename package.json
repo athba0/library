@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "No dependencies. Lets Node load site/js/*.js as ES modules for tests/normalize_parity.mjs."
+}

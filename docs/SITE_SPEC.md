@@ -1,0 +1,120 @@
+# Site spec: "مكتبتي" / My Library
+
+## Goal
+
+Build a shareable, mobile-first site. Family and friends can browse the
+collection, check whether Nasser already owns a book (a gift guard), and see
+what he wants next. Nasser can also use it on his phone at the Cairo book fair
+to check titles before he buys.
+
+## Pages
+
+1. **Library (home)**
+   - A search box. It uses the normalized match in `CLAUDE.md` and searches title and author.
+   - Filters:
+     - category (multi-select);
+     - language (Arabic / English);
+     - cabinet (1–5, 7–9).
+   - Sort options: title (Arabic collation), author, and shelf order (default).
+   - Result cards show the title, author, `vol. n` when present, the publisher,
+     a category chip and a shelf badge (e.g. `خزانة 3 · رف 5`).
+   - Show a count line, e.g. "1,518 كتاباً".
+   - The full list is small (about 1.5k rows). Filter on the client with no
+     pagination, but render lazily or virtualize if it scrolls slowly on a phone.
+2. **Do I own it? / هل عندي هذا الكتاب؟**
+   - A single big input with instant results.
+   - With matches, show them with their shelves.
+   - With no match, show a clear "Not in the library" message.
+   - This page is the one to bookmark on the phone.
+3. **Wishlist / قائمة الأمنيات**
+   - Grouped by priority (High → Low).
+   - Mark items that are bought and items flagged as already owned. Hide them by default, with a toggle to show them.
+   - Prices stay hidden unless `config.showWishlistPrices` is true.
+   - A short intro line for gift-givers.
+4. **Shelves / الخزائن**
+   - A visual grid of the 8 cabinets × 7 shelves.
+   - Each cell shows the number of books on that shelf. Tap a cell to list its books in order.
+5. **Stats / إحصاءات**
+   - Totals.
+   - Books per category (bar chart; plain SVG/CSS is fine).
+   - The top 15 authors by number of books.
+   - Arabic vs English split.
+
+## Tech
+
+- **Build:** `scripts/build_data.py` (Python 3, `openpyxl`). It reads
+  `data/library.xlsx` and writes `site/data/books.json` and
+  `site/data/wishlist.json`. Each record carries a precomputed `key` (the
+  normalized search key) and an `id`.
+  - Validation: fail the build if a shelf code does not match `^[1-9]-[1-7]$`
+    (except the two special values), or if a header is renamed.
+  - Unit-test the normalization function against these pairs:
+    - `الساعة الخامسة والعشرون` ↔ `ساعه خامسه وعشرون`
+    - `أحلام مستغانمي` ↔ `احلام مستغانمي`
+- **Site:** plain HTML, CSS and vanilla JS (ES modules) in `site/`. Use no
+  framework unless it clearly pays for itself.
+- **Fonts:** an Arabic web font (e.g. IBM Plex Sans Arabic or Noto Naskh Arabic)
+  with a Latin fallback.
+- **Deploy:** a GitHub Actions workflow runs on push to `main`: install
+  openpyxl, run the build, then publish `site/` with the official Pages actions
+  (`actions/upload-pages-artifact` and `actions/deploy-pages`).
+- **Config:** `site/config.json` holds `siteTitle`, `showWishlistPrices` (false),
+  `showShelves` (true) and `excludeUnconfirmed` (true).
+- **Accessibility:**
+  - real `<label>`s;
+  - visible focus;
+  - a colour contrast of at least 4.5:1;
+  - `lang="ar"` / `dir="rtl"` on `<html>`, switched by the language toggle.
+- **Performance:** with no build-time JS bundling, the first load should be
+  under 300 KB excluding fonts.
+
+## Update workflow (document it in README)
+
+1. Edit the catalogue in the Claude Sheet.
+2. Download it as `.xlsx` and replace `data/library.xlsx`.
+3. Commit and push. The site rebuilds in about 1–2 minutes.
+
+## Decisions to confirm with Nasser before building
+
+- Site name, and whether the UI defaults to Arabic (assumed yes).
+- Show shelf locations publicly? (Assumed yes: it helps family find a book to borrow.)
+- Show wishlist prices? (Assumed no.)
+- Add a "Spare copies / نسخ إضافية" page that lists duplicates he could give away? (Optional.)
+- Use a custom domain, or `username.github.io/library`?
+
+## Done when
+
+- All five pages work on a 375 px-wide phone and on desktop, in both RTL and LTR.
+- The search finds the books in the test pairs above, plus `دوستويفسكي` →
+  the Dostoevsky titles.
+- The `Unconfirmed` rows and all Notes are absent from the published JSON
+  (check `site/data/*.json`).
+- The README explains the update workflow in five lines or fewer.
+
+## Decisions (confirmed by Nasser, 13 Dec 2026)
+
+- Name: **مكتبتي · My Library**. The UI is Arabic by default, with an English toggle.
+- Shelf locations: shown.
+- Wishlist prices: shown (`showWishlistPrices: true`).
+- "Spare copies" page: not built. The "2 copies" badge on book cards stays.
+- Address: `https://athba0.github.io/library/`, with no custom domain for now.
+- Data: the xlsx stays on Nasser's Mac (gitignored). The build runs locally, and only
+  `site/data/*.json` is committed. Actions only tests and deploys. This replaces the
+  "Deploy" bullet under Tech above.
+
+## Additions (agreed with Nasser, 13 Dec 2026)
+
+- **Read next** page (`#/next`): unread books, one per work, ranked by Open Library
+  rating with a Bayesian average (10 imaginary votes at the library's mean rating),
+  plus a "pick one at random" button. Filters: language and category.
+- The Catalogue sheet has a **Read** checkbox column (I). Read status is published
+  (`showReadStatus: true`) and shown as a "Read" tag.
+- Book cards show the cover, page count and rating when Open Library has them.
+  Covers are linked from covers.openlibrary.org by cover ID, never copied into the repo.
+- The library list can be sorted by rating.
+- Book cards also show the ISBN, the current price at Neel wa Furat for the same
+  edition (`showRetailPrices: true`), and a link to the book's page there, which has
+  the publisher's description. Descriptions are not copied onto the site.
+- aseeralkotb.com could not be used: its agent search endpoint answered every request
+  with "429 Too many requests", and its book pages sit behind a bot check.
+- Goodreads was ruled out: its terms forbid scraping and its API is closed.

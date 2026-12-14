@@ -1,0 +1,364 @@
+"""Tests for scripts/build_data.py.  Run:  python3 -m unittest discover -s tests -v"""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import build_data as bd  # noqa: E402
+
+try:
+    import openpyxl
+except ImportError:  # the normalization tests still run
+    openpyxl = None
+
+
+class NormalizeTest(unittest.TestCase):
+    def test_spec_pairs(self):
+        pairs = [
+            ("الساعة الخامسة والعشرون", "ساعه خامسه وعشرون"),
+            ("أحلام مستغانمي", "احلام مستغانمي"),
+        ]
+        for written, typed in pairs:
+            with self.subTest(written=written):
+                self.assertEqual(" ".join(bd.normalize(written).split()), bd.normalize(typed))
+                self.assertTrue(bd.matches(bd.normalize(written), bd.query_tokens(typed)))
+
+    def test_matches_keys_from_the_sheet(self):
+        # Title + " " + author and the value the Sheet's Search key column shows.
+        cases = [
+            ("قرية ستيبانتشيكوفو وسكانها فيودور دوستويفسكي",
+             "قريه ستيبانتشيكوفو وسكانها فيودور دوستويفسكي"),
+            ("الفقراء فيودور دوستويفسكي", "فقراء فيودور دوستويفسكي"),
+            ("قطر الحديثة: قراءة في وثائق سنوات نشأة إمارة آل ثاني 1840-1916 عبد العزيز عبد الغني إبراهيم",
+             "قطر حديثه: قراءه في وثائق سنوات نشاه اماره  ثاني 1840-1916 عبد عزيز عبد غني ابراهيم"),
+        ]
+        for text, key in cases:
+            self.assertEqual(bd.normalize(text), key)
+
+    def test_tashkeel_tatweel_and_case(self):
+        self.assertEqual(bd.normalize("مُصْطَفَى مـحـمود"), "مصطفي محمود")
+        self.assertEqual(bd.normalize("Crime AND Punishment"), "crime and punishment")
+
+    def test_words_in_any_order(self):
+        key = bd.normalize("الفقراء فيودور دوستويفسكي")
+        self.assertTrue(bd.matches(key, bd.query_tokens("دوستويفسكي الفقراء")))
+        self.assertFalse(bd.matches(key, bd.query_tokens("دوستويفسكي الأبله")))
+
+
+def make_workbook(path, catalogue_rows, wishlist_rows, catalogue_header=None, read=None):
+    """`read`: indexes of catalogue rows whose Read box is ticked. None leaves the column out."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Catalogue"
+    ws.append(list(catalogue_header or bd.CATALOGUE_HEADERS) + ["Search key"] + (["Read"] if read is not None else []))
+    for i, row in enumerate(catalogue_rows):
+        ws.append(list(row) + ([None, i in read] if read is not None else []))
+    wl = wb.create_sheet("Wishlist")
+    wl.append(["Spent so far (EGP)", 0, "Estimated total (EGP)", 1000])
+    wl.append(["Still to buy", 3])
+    wl.append(["Max price = estimated Egyptian retail price (EGP), late 2026."])
+    wl.append(list(bd.WISHLIST_HEADERS))
+    for row in wishlist_rows:
+        wl.append(list(row))
+    wl.append([None, None, None, None, None, None, False, None])  # an empty checkbox row
+    wb.create_sheet("Quick check")
+    wb.save(path)
+
+
+CATALOGUE = [
+    # Title, Author, Vol., Publisher, Category, Shelf, Notes
+    ("الفقراء", "فيودور دوستويفسكي", None, "عصير الكتب", "رواية مترجمة", "2-1",
+     "⚠ Duplicate: another edition on shelf 8-2"),
+    ("الفقراء", "دوستويفسكي", None, "دار التنوير", "رواية مترجمة", "8-2", None),
+    ("رأيت رام الله", "مريد البرغوثي", None, "دار الشروق", "سيرة", "1-3", "From 2024 عصير الكتب order"),
+    ("Pride and Prejudice", "Jane Austen", 1, "Penguin", "English classics", "1-1", None),
+    ("كتاب على المكتب", None, None, None, None, "Off-shelf (desk stack)", None),
+    ("كتاب لم يصل بعد", "مؤلف", "2, 3, 4", None, "فكر", "Unconfirmed", "ordered, not found yet"),
+    ("Untitled notes", None, None, None, None, "1-1", None),
+    (1919, "أحمد مراد", None, "دار الشروق", "رواية", "1-3", None),
+]
+WISHLIST = [
+    # Title, Author, Publisher, Priority, Max price, Already own?, Bought, Price paid
+    ("رأيت رام الله", "مريد البرغوثي", None, "High", 200, "⚠ Already own", False, None),
+    ("الطاعون (كامو)", "ألبير كامو", None, "Medium", 300, "New", False, None),
+    ("العطر", "باتريك زوسكيند", None, "Low", 500, "New", True, 420),
+]
+
+
+@unittest.skipIf(openpyxl is None, "openpyxl is not installed")
+class BuildTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.xlsx = Path(self.tmp.name) / "library.xlsx"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def build(self, catalogue=CATALOGUE, wishlist=WISHLIST, config=None, header=None, enrichment=None, read=None):
+        make_workbook(self.xlsx, catalogue, wishlist, header, read)
+        return bd.build(self.xlsx, config or {"showWishlistPrices": False}, enrichment or {})
+
+    def test_unconfirmed_rows_and_notes_are_left_out(self):
+        books, wishlist, _ = self.build()
+        self.assertEqual(books["count"], len(CATALOGUE) - 1)
+        titles = [b["title"] for b in books["books"]]
+        self.assertNotIn("كتاب لم يصل بعد", titles)
+        text = json.dumps([books, wishlist], ensure_ascii=False)
+        for note in ("Duplicate", "عصير الكتب order", "ordered, not found"):
+            self.assertNotIn(note, text)
+        self.assertNotIn("420", text)  # price paid
+        for b in books["books"]:
+            self.assertLessEqual(set(b), bd.BOOK_FIELDS)
+
+    def test_shelf_order_and_codes(self):
+        books, _, _ = self.build()
+        shelves = [b["shelf"] for b in books["books"]]
+        self.assertEqual(shelves, ["1-1", "1-1", "1-3", "1-3", "2-1", "8-2", "desk"])
+        self.assertEqual(books["books"][0]["title"], "Pride and Prejudice")  # Sheet row order within 1-1
+
+    def test_copies_badge_comes_from_titles_not_notes(self):
+        books, _, _ = self.build()
+        poor = [b for b in books["books"] if b["title"] == "الفقراء"]
+        self.assertEqual([b.get("copies") for b in poor], [2, 2])
+        self.assertTrue(all("copies" not in b for b in books["books"] if b["title"] != "الفقراء"))
+
+    def test_fields_language_and_numbers(self):
+        books, _, _ = self.build()
+        by_title = {b["title"]: b for b in books["books"]}
+        self.assertIn("1919", by_title)  # a numeric title becomes text, not 1919.0
+        self.assertEqual(by_title["Pride and Prejudice"]["vol"], "1")
+        self.assertEqual(by_title["Pride and Prejudice"]["lang"], "en")
+        self.assertEqual(by_title["Untitled notes"]["lang"], "en")  # uncategorised Latin title
+        self.assertEqual(by_title["رأيت رام الله"]["lang"], "ar")
+        self.assertEqual(by_title["رأيت رام الله"]["key"], bd.normalize("رأيت رام الله مريد البرغوثي"))
+        ids = [b["id"] for b in books["books"]]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_wishlist(self):
+        _, wishlist, report = self.build()
+        items = {i["title"]: i for i in wishlist["items"]}
+        self.assertEqual(len(items), 3)
+        self.assertTrue(items["رأيت رام الله"].get("owned"))
+        self.assertNotIn("owned", items["الطاعون (كامو)"])
+        self.assertTrue(items["العطر"].get("bought"))
+        self.assertEqual(items["العطر"]["priority"], "low")
+        self.assertTrue(all("price" not in i for i in wishlist["items"]))
+        self.assertFalse(any("the Sheet says" in line for line in report.lines))
+
+    def test_wishlist_prices_only_when_turned_on(self):
+        _, wishlist, _ = self.build(config={"showWishlistPrices": True})
+        self.assertEqual([i.get("price") for i in wishlist["items"]], [200, 300, 500])
+
+    def test_brackets_and_authors_in_the_owned_check(self):
+        catalogue = CATALOGUE + [
+            ("الطاعون", "ألبير كامو", None, None, "رواية مترجمة", "2-1", None),
+            ("عطر الياسمين", "كاتب آخر", None, None, "رواية", "2-1", None),
+        ]
+        _, wishlist, _ = self.build(catalogue=catalogue)
+        items = {i["title"]: i for i in wishlist["items"]}
+        self.assertTrue(items["الطاعون (كامو)"].get("owned"))
+        self.assertNotIn("owned", items["العطر"])  # a different book that shares a word
+
+    def test_copies_need_the_same_author(self):
+        # Real cases from the catalogue: same title, different books; Mustafa
+        # Mahmoud's Vol. is a series number; د. and spelling variants are one author.
+        catalogue = [
+            ("قصص الأنبياء", "ابن كثير", None, None, "دين", "2-5", None),
+            ("قصص الأنبياء", "عمرو خالد", None, None, "دين", "7-1", None),
+            ("عثمان بن عفان", "علي محمد الصلابي", None, None, "تاريخ", "9-5", None),
+            ("عثمان بن عفان", "محمد حسين هيكل", None, None, "تاريخ", "7-3", None),
+            ("عثمان بن عفان", "علي محمد الصلابي", None, None, "تاريخ", "7-1", None),
+            ("من أسرار القرآن", "مصطفى محمود", 41, None, "دين", "2-3", None),
+            ("من أسرار القرآن", "د. مصطفى محمود", None, None, "دين", "3-1", None),
+            ("الجريمة والعقاب", "فيودور دوستويفسكي", 1, None, "رواية مترجمة", "1-1", None),
+            ("الجريمة والعقاب", "دوستويفسكي", 1, None, "رواية مترجمة", "8-4", None),
+            ("الجريمة والعقاب", "فيودور دوستويفسكي", 2, None, "رواية مترجمة", "1-1", None),
+        ]
+        books, _, _ = self.build(catalogue=catalogue, wishlist=[])
+        copies = [(b["title"], b.get("author"), b.get("copies")) for b in books["books"]]
+        self.assertEqual(sorted(copies, key=str), sorted([
+            ("قصص الأنبياء", "ابن كثير", None),
+            ("قصص الأنبياء", "عمرو خالد", None),
+            ("عثمان بن عفان", "علي محمد الصلابي", 2),
+            ("عثمان بن عفان", "محمد حسين هيكل", None),
+            ("عثمان بن عفان", "علي محمد الصلابي", 2),
+            ("من أسرار القرآن", "مصطفى محمود", 2),
+            ("من أسرار القرآن", "د. مصطفى محمود", 2),
+            ("الجريمة والعقاب", "فيودور دوستويفسكي", 2),
+            ("الجريمة والعقاب", "دوستويفسكي", 2),
+            ("الجريمة والعقاب", "فيودور دوستويفسكي", None),
+        ], key=str))
+
+    def test_owned_check_forgives_transliteration(self):
+        catalogue = CATALOGUE + [
+            ("الساعة الخامسة والعشرون", "كونستانتان فيرجيل جورجيو", None, None, "رواية مترجمة", "Unconfirmed", None),
+        ]
+        wishlist = [("الساعة الخامسة والعشرون", "قسطنطين جيورجيو", None, "Medium", 500, "⚠ Already own", False, None)]
+        _, wish, report = self.build(catalogue=catalogue, wishlist=wishlist)
+        self.assertTrue(wish["items"][0].get("owned"))
+        self.assertFalse(any("the Sheet says" in line for line in report.lines))
+
+    def test_renamed_header_stops_the_build(self):
+        header = list(bd.CATALOGUE_HEADERS)
+        header[2] = "Volume"
+        with self.assertRaises(bd.BuildError) as ctx:
+            self.build(header=header)
+        self.assertIn("column C", ctx.exception.problems[0])
+
+    def test_bad_shelf_codes_stop_the_build(self):
+        for code in ("10-1", "3-8", "6-2", "3_5", ""):
+            with self.subTest(code=code), self.assertRaises(bd.BuildError):
+                self.build(catalogue=CATALOGUE + [("كتاب", None, None, None, None, code, None)])
+
+    def test_audit_catches_leaks(self):
+        books = {"count": 1, "books": [{"id": "x", "title": "t", "notes": "secret", "shelf": "1-1"}]}
+        wishlist = {"count": 1, "items": [{"id": "y", "title": "w", "priority": "high", "price": 5}]}
+        problems = bd.audit(books, wishlist, {"showWishlistPrices": False})
+        self.assertEqual(len(problems), 2)
+
+    def test_audit_checks_the_extra_details(self):
+        books = {"count": 1, "books": [{"id": "x", "title": "t", "shelf": "1-1", "read": True, "price": 90,
+                                        "cover": "https://example.com/cover.jpg"}]}
+        problems = bd.audit(books, {"items": []}, {})
+        self.assertEqual(len(problems), 4, problems)  # cover host, price switched off, no currency, read
+        books["books"][0].update(cover=bd.OL_COVER.format(7), currency="QAR", store="https://evil.example/x")
+        self.assertEqual(len(bd.audit(books, {"items": []}, {"showRetailPrices": True, "showReadStatus": True})), 1)
+        books["books"][0].update(store=bd.NWF_ITEM + "lbb1-2", cover="https://www.neelwafurat.com/images/lb/1.jpg")
+        self.assertEqual(bd.audit(books, {"items": []}, {"showRetailPrices": True, "showReadStatus": True}), [])
+
+    def test_publishers_compare_by_their_distinctive_words(self):
+        self.assertTrue(bd.same_publisher("دار التنوير", "دار التنوير للطباعة والنشر"))
+        self.assertTrue(bd.same_publisher("عصير الكتب", "دار عصير الكتب للنشر والتوزيع"))
+        self.assertTrue(bd.same_publisher("Penguin", "Penguin Books Ltd"))
+        self.assertFalse(bd.same_publisher("دار التنوير", "دار الشروق"))
+        self.assertFalse(bd.same_publisher("", "دار الشروق"))
+        self.assertEqual(bd.edition_key("الفقراء", "دوستويفسكي", "دار التنوير"),
+                         bd.edition_key("الفقراء", "فيودور دوستويفسكي", "التنوير للطباعة والنشر"))
+
+    def test_store_details_need_the_same_edition(self):
+        tanweer = bd.edition_key("الفقراء", "دوستويفسكي", "دار التنوير")
+        asir = bd.edition_key("الفقراء", "فيودور دوستويفسكي", "عصير الكتب")
+        enrichment = {"neelwafurat": {
+            tanweer: {"id": "lbb1-2", "edition": True, "isbn": "9789776483835", "pages": 216,
+                      "price": 24.75, "currency": "QAR", "cover": "https://www.neelwafurat.com/images/lb/1.jpg"},
+            asir: {"id": "egb3-4", "edition": False, "price": 29.0, "currency": "QAR",
+                   "cover": "https://www.neelwafurat.com/images/eg/3.jpg"},
+        }}
+        books, _, _ = self.build(enrichment=enrichment, config={"showRetailPrices": True})
+        first, second = [b for b in books["books"] if b["title"] == "الفقراء"]
+        self.assertEqual(second["publisher"], "دار التنوير")
+        self.assertEqual((second["isbn"], second["pages"], second["price"], second["currency"]),
+                         ("9789776483835", 216, 24.75, "QAR"))
+        self.assertEqual(second["store"], bd.NWF_ITEM + "lbb1-2")
+        # Another publisher's edition: a link and a cover, but no ISBN, pages or price.
+        self.assertEqual(first["store"], bd.NWF_ITEM + "egb3-4")
+        self.assertEqual(first["cover"], "https://www.neelwafurat.com/images/eg/3.jpg")
+        self.assertFalse({"isbn", "pages", "price"} & set(first))
+        books, _, _ = self.build(enrichment=enrichment)
+        self.assertFalse(any("price" in b for b in books["books"]))  # prices need showRetailPrices
+
+    def test_volumes_under_one_title_get_no_edition_details(self):
+        def book(row, title, vol, author="فيودور دوستويفسكي"):
+            return bd.Book(row, title, author, vol, "المركز الثقافي العربي", "رواية مترجمة", "1-1", "")
+
+        crime = [book(2, "الجريمة والعقاب", "1"), book(3, "الجريمة والعقاب", "2")]
+        mishima = [book(4, "ثلج الربيع", "1", "يوكيو ميشيما"), book(5, "الجياد الهاربة", "2", "يوكيو ميشيما")]
+        split = bd.split_volumes(crime + mishima)
+        self.assertEqual(split, {bd.lookup_key("الجريمة والعقاب", "دوستويفسكي")})
+
+        cover = "https://www.neelwafurat.com/images/lb/9.jpg"
+        listing = {"id": "lbb9-9", "edition": True, "isbn": "9789774212684", "pages": 886,
+                   "price": 69.62, "currency": "QAR", "cover": cover}
+        enrichment = {
+            "neelwafurat": {bd.edition_key(b.title, b.author, b.publisher): listing for b in crime + mishima},
+            "openlibrary": {bd.lookup_key("الجريمة والعقاب", "دوستويفسكي"): {"pages": 500, "rating": 4.2, "ratings": 9}},
+        }
+        config = {**bd.DEFAULT_CONFIG, "showRetailPrices": True}
+        details = bd.extra_details(crime[0], enrichment, config, split)
+        self.assertEqual(details, {"cover": cover, "store": bd.NWF_ITEM + "lbb9-9", "rating": 4.2, "ratings": 9})
+        # A volume of a series with its own title is its own book.
+        details = bd.extra_details(mishima[0], enrichment, config, split)
+        self.assertEqual((details["isbn"], details["pages"], details["price"]), ("9789774212684", 886, 69.62))
+
+    def test_read_column_is_optional_and_published_only_when_turned_on(self):
+        books, _, _ = self.build()  # no Read column at all
+        self.assertFalse(any("read" in b for b in books["books"]))
+        books, _, _ = self.build(read={2})
+        self.assertFalse(any("read" in b for b in books["books"]))
+        books, _, _ = self.build(read={2, 5}, config={"showReadStatus": True})
+        self.assertEqual([b["title"] for b in books["books"] if b.get("read")], ["رأيت رام الله"])
+
+    def test_extra_details_follow_the_work(self):
+        poor = bd.lookup_key("الفقراء", "فيودور دوستويفسكي")
+        self.assertEqual(poor, bd.lookup_key("الفقراء (طبعة جديدة)", "دوستويفسكي"))
+        enrichment = {"openlibrary": {
+            poor: {"pages": 180, "cover": 42, "rating": 4.126, "ratings": 7},
+            bd.lookup_key("1919", "أحمد مراد"): {"pages": 300, "rating": 5.0, "ratings": 1},
+        }}
+        books, _, report = self.build(enrichment=enrichment, config={"minRatings": 5})
+        by_title = {}
+        for b in books["books"]:
+            by_title.setdefault(b["title"], []).append(b)
+        for copy in by_title["الفقراء"]:
+            self.assertEqual((copy["pages"], copy["rating"], copy["ratings"]), (180, 4.13, 7))
+            self.assertEqual(copy["cover"], "https://covers.openlibrary.org/b/id/42-M.jpg")
+        self.assertEqual(by_title["1919"][0]["pages"], 300)
+        self.assertNotIn("rating", by_title["1919"][0])  # one vote is below minRatings
+        self.assertFalse(any("pages" in b for b in by_title["رأيت رام الله"]))
+
+    def test_read_enrichment_keeps_matches_only(self):
+        folder = Path(self.tmp.name) / "enrichment"
+        folder.mkdir()
+        (folder / "openlibrary.json").write_text(json.dumps([
+            {"key": "a|b", "title": "A", "match": {"pages": 10}},
+            {"key": "c|d", "title": "C", "match": None},
+        ]), encoding="utf-8")
+        self.assertEqual(bd.read_enrichment(folder), {"openlibrary": {"a|b": {"pages": 10}}})
+        self.assertEqual(bd.read_enrichment(folder / "missing"), {})
+
+
+class PublishedDataTest(unittest.TestCase):
+    """Checks the committed site/data/*.json, which is what GitHub publishes."""
+
+    def setUp(self):
+        books = ROOT / "site" / "data" / "books.json"
+        wishlist = ROOT / "site" / "data" / "wishlist.json"
+        if not books.exists():
+            self.skipTest("site/data/books.json has not been built yet")
+        self.books = json.loads(books.read_text(encoding="utf-8"))
+        self.wishlist = json.loads(wishlist.read_text(encoding="utf-8"))
+        self.config = json.loads((ROOT / "site" / "config.json").read_text(encoding="utf-8"))
+
+    def test_privacy_audit(self):
+        self.assertEqual(bd.audit(self.books, self.wishlist, self.config), [])
+        self.assertEqual(self.books["count"], len(self.books["books"]))
+        self.assertNotIn("unconfirmed", {b.get("shelf") for b in self.books["books"]})
+
+    def test_keys_match_the_normalization(self):
+        for b in self.books["books"]:
+            self.assertEqual(b["key"], bd.normalize(f"{b['title']} {b.get('author', '')}"))
+
+    def search(self, query):
+        tokens = bd.query_tokens(query)
+        return [b for b in self.books["books"] if bd.matches(b["key"], tokens)]
+
+    def test_search_finds_dostoevsky(self):
+        found = self.search("دوستويفسكي")
+        self.assertGreater(len(found), 0)
+        self.assertTrue(all("دوستويفسكي" in b.get("author", "") + b["title"] for b in found))
+
+    def test_search_forgives_spelling(self):
+        for written, typed in (("الساعة الخامسة والعشرون", "ساعه خامسه وعشرون"),
+                               ("أحلام مستغانمي", "احلام مستغانمي")):
+            with self.subTest(written=written):
+                self.assertEqual(
+                    [b["id"] for b in self.search(written)], [b["id"] for b in self.search(typed)]
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

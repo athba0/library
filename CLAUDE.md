@@ -1,0 +1,182 @@
+# Nasser's Home Library — website project
+
+A static website, hosted on GitHub Pages, where friends and family can browse
+Nasser's home library. Most of the books are in Arabic. Visitors can search,
+filter and see where a book sits on the shelves. The site also shows a gift and
+book-fair wishlist.
+
+Read `docs/SITE_SPEC.md` for what to build. This file covers the data and the
+house rules.
+
+## Source of truth
+
+- The catalogue is kept in a Claude Sheet (claude.ai artifact "Home library
+  catalogue"). Nasser exports it as **`data/library.xlsx`**, which holds two
+  sheets: `Catalogue` and `Wishlist`.
+- Never edit `data/library.xlsx` by hand in this repo. Every change is made in
+  the Sheet and then exported again. The build script turns the xlsx into JSON.
+- **The xlsx is never committed** (decided 13 Dec 2026). The repo is public on the
+  free plan, and the xlsx holds Notes, wishlist prices and spending. `.gitignore`
+  blocks it. `scripts/build_data.py` runs on Nasser's Mac and only the cleaned
+  `site/data/*.json` is committed. GitHub Actions runs the tests and deploys `site/`.
+- Snapshot as of 13 Dec 2026:
+  - 1,527 catalogue rows, 793 distinct authors, 143 publishers and 32 categories.
+  - 30 rows have no category.
+  - 158 rows carry a duplicate note.
+  - 103 wishlist rows.
+
+## Catalogue sheet (`Catalogue`)
+
+Row 1 is the header. Data starts at row 2, one book (one physical volume) per row.
+
+| Col | Header | Notes |
+|---|---|---|
+| A | Title | Arabic or English. Some are bilingual, written `عربي / English`. One placeholder starts with `[...]` (its first word is unreadable). |
+| B | Author | May be blank. Several authors are separated by `، ` (Arabic comma). Some names start with titles such as `د.` or `أ.د.`. |
+| C | Vol. | Usually blank or an integer. For Mustafa Mahmoud books it is the **series number**, not a volume. One row holds the text `2, 3, 4`. |
+| D | Publisher | May be blank. Arabic or Latin script. |
+| E | Category | See the list below. 30 rows are blank. |
+| F | Shelf | `cabinet-shelf`, e.g. `3-5`. Special values: `Off-shelf (desk stack)` and `Unconfirmed` (ordered but not yet found on a shelf). |
+| G | Notes | Free text. Starts with `⚠ Duplicate…` / `⚠ Check…` for flags. Some notes are translator credits (`ترجمة …`) or remarks such as "From 2024 عصير الكتب order". |
+| H | Search key | Hidden spill formula. **Ignore it** and recompute it in the build script (see Search). |
+| I | Read | Checkbox, added 13 Dec 2026. Ticked = Nasser has read it. Optional in the build: an export without it still works. |
+
+### Shelf system
+
+- Cabinets **1, 2, 3, 4, 5, 7, 8 and 9** hold books, 7 shelves each. Shelf 1 is the **top** shelf.
+- Cabinet 6 holds DVDs and is not catalogued.
+- Within a shelf, rows are in physical order, left to right. Across shelves they are
+  not: the Sheet runs cabinets 2, 3, 1, 9, 8, 7, 5, 4, lists cabinets 9, 8, 7, 5 and 4
+  bottom shelf first, and new books are appended at the end. So "shelf order" (the
+  default sort, and the order of `books.json`) is: cabinet number, then shelf 1→7,
+  then the Sheet's row order. Desk-stack books come last.
+- Printed labels on the cabinets use the same `cabinet-shelf` codes.
+
+### Categories in use (count)
+
+```
+رواية مترجمة 423 · رواية 189 · فكر 144 · أدب 85 · سيرة 78 · English non-fiction 68 · تاريخ 67
+English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 · English fiction 29 · أدب مترجم 25
+علم نفس 24 · English readers 22 · قصص 21 · ثقافة عامة 18 · شعر 18 · إدارة 14 · مسرح 13 · لغة 12
+نقد أدبي 9 · أطفال 9 · قانون 7 · رسائل 6 · رحلات 6 · صحة 3 · Engineering 3 · علوم 3 · مانغا 3
+اقتصاد 1 · فنون 1
+```
+
+- Derive **language** as follows: `English` if the category starts with `English`
+  or is `Engineering`, otherwise `Arabic`.
+- Show categories with bilingual labels (e.g. `رواية مترجمة · Translated fiction`).
+  Keep the mapping in one file.
+
+## Wishlist sheet (`Wishlist`)
+
+- Rows 1–3 are summary cells and a note. **Row 4 is the header** and data starts at row 5.
+- Columns: `Title`, `Author`, `Publisher`, `Priority` (High/Medium/Low),
+  `Max price (EGP)`, `Already own?` (formula: `⚠ Already own` or `New`),
+  `Bought` (checkbox TRUE/FALSE) and `Price paid (EGP)`.
+- Prices are estimated Egyptian retail prices for late 2026. Expect about 20% off
+  at the Cairo International Book Fair (20 Jan – 2 Feb 2027). 1 QAR ≈ 14.8 EGP.
+
+## Search normalization (must match the Sheet)
+
+Arabic search has to forgive spelling variants. Build a key from `title + " " + author`, then:
+
+1. lowercase;
+2. remove tashkeel and tatweel (Unicode range `ً-ْ` and `ـ`);
+3. normalize `أ إ آ` → `ا`;
+4. normalize `ة` → `ه`;
+5. normalize `ى` → `ي`;
+6. delete every `ال`.
+
+Apply the same function to the query, then match by substring. The Sheet's
+"Already own?" check does exactly this on the title alone. It deletes `ال`
+everywhere, not only at the start of a word; keep that crude rule so results match the Sheet.
+
+The function lives twice: `normalize()` in `scripts/build_data.py` and in
+`site/js/normalize.js`. Change both together; `tests/normalize_parity.mjs` (run in CI)
+fails if they disagree. The site splits the query into words and requires every
+word to appear in the key, in any order. That finds everything the Sheet's
+substring match finds, plus queries with the words reordered.
+
+The site does not trust the Sheet's "Already own?" column. The build recomputes it:
+it strips bracketed remarks such as `(كامو)` from the wishlist title, requires the
+title's words to appear as whole words in a catalogue title, and requires the
+authors to share a name when both are given. It prints any item where it
+disagrees with the Sheet.
+
+## Privacy defaults (public site)
+
+A GitHub Pages site is public on the internet, whatever the repo's visibility.
+
+- **Publish:** title, author, volume, publisher, category, language and shelf code.
+- **Do not publish:** Notes (they mention orders and purchases), anything about
+  prices paid or money spent, and `Unconfirmed` rows (not physically in the house).
+  Duplicate flags may be published only as a neutral "2 copies" badge, computed
+  in the build from matching normalized titles. Do not take it from the Notes text.
+- Wishlist: publish title, author and priority. Prices are hidden unless Nasser
+  turns them on (`config.showWishlistPrices`). **He turned them on (13 Dec 2026)**,
+  so the estimated max price is published. Prices paid and totals never are.
+- The build's `audit()` enforces this list: it fails if a record has a field
+  outside the allowed set, if Notes text appears in the output, or if the book
+  count includes Unconfirmed rows.
+- No names, addresses or contact details of the owner anywhere on the site.
+- Extra details (decided 13 Dec 2026): ISBN, page count, cover, rating with its vote
+  count, a link to the book's Neel wa Furat page, the store's current price, and read
+  status are published. Covers are links to covers.openlibrary.org or
+  www.neelwafurat.com/images/, never copies in the repo; the audit rejects any other
+  host. A price is published only while `showRetailPrices` is on, only for the same
+  edition (same publisher), and always with its currency. It is never what Nasser paid.
+- Publishers' descriptions are copyrighted. Do not copy them into the site or the repo;
+  the store link is how a visitor reads one.
+
+## Extra details (`scripts/enrich.py`)
+
+- `scripts/enrich.py openlibrary` looks up each distinct work (normalized title plus
+  author surnames, see `lookup_key()`) on Open Library's search API, one request a
+  second, and caches the result in `data/enrichment/openlibrary.json` (gitignored).
+  A cached work is not looked up again unless `--refresh` is passed.
+- A match needs the title to agree (equal, or one contained in the other covering
+  at least 60% of it) and the author to agree (`author_matches()`): the surnames are
+  equal once long vowels are dropped (راسل / رسل), or one author's first and last
+  names both appear as written, in any order (`Dickens Charles`). A surname is never
+  compared with the other side's first names: with long vowels dropped, محمود reads
+  as محمد, and that once matched Mustafa Mahmoud to other authors' books. Translated
+  works filed under a Latin or Cyrillic author name therefore do not match. That is
+  deliberate: a wrong rating is worse than none.
+- Volumes and sets (`title_matches()`, `find_series()`, `split_volumes()`):
+  - A subtitle after a colon may be missing on one side, but then the parts before
+    it must be equal, so «شيرلوك هولمز: الأعمال الكاملة» never matches «مغامرات شيرلوك هولمز».
+  - When several rows share the part before the colon («مدن الملح: التيه»,
+    «مدن الملح: الأخدود»), the part after it names the volume and must be in the
+    store's title too. Otherwise each volume would match the five-volume set.
+  - A store title naming a set (ثلاثية, مجموعة, الأعمال الكاملة, set, trilogy) does not
+    match a title without one.
+  - A work held as several volumes under one title (الجريمة والعقاب 1 and 2) gets the
+    link, cover and rating but no ISBN, page count or price: one listing cannot
+    describe each volume. Mustafa Mahmoud's series numbers do not count as volumes.
+- Each run first rechecks the cached matches against the current rules and looks up
+  again any that no longer pass, so a stricter rule cleans the caches by itself.
+- Ratings are Open Library's readers' averages. Most Arabic books have none.
+- `scripts/enrich.py neelwafurat` searches www.neelwafurat.com once per edition
+  (`edition_key()`: work plus the publisher's distinctive words, see `same_publisher()`),
+  1.5 seconds apart, and caches the result in `data/enrichment/neelwafurat.json`.
+  When the first page of results has the work but not Nasser's publisher, it searches
+  again with the publisher's name added. A same-publisher result is an **edition**
+  match: its book page is read for the ISBN and page count, and its price is used.
+  Otherwise it is a **work** match: only the link and the cover (when Open Library has
+  none) are used. The store shows prices in the visitor's currency (QAR from Qatar).
+  It has no robots.txt and its policy page says nothing about automated access
+  (checked 13 Dec 2026).
+- Do not scrape Goodreads (its terms forbid it). aseeralkotb.com asks bots to use
+  its `/.well-known/search` endpoint instead of crawling pages, and its pages sit
+  behind a JavaScript bot check: do not work around that check. diwanegypt.com is
+  behind a Cloudflare challenge, and kotobna.net's robots.txt disallows `/search`.
+
+## Conventions
+
+- UI is Arabic-first and RTL, with an English toggle. Use `dir="auto"` on any
+  field that may hold Latin text.
+- No backend, no database, no tracking scripts. Everything is static files plus one JSON per dataset.
+- Keep dependencies minimal: `openpyxl` for the build, nothing for the site.
+  On every push to `main`, GitHub Actions runs the tests and deploys `site/`.
+- The site is marked `noindex`, so search engines leave it out. Visitors need the link.
+- Commit messages are in English.
