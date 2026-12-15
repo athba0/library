@@ -57,6 +57,12 @@ BOOK_FIELDS = {"id", "title", "author", "vol", "publisher", "category", "lang", 
 ABOUT_FIELDS = {"text", "url", "title", "lang"}  # a Wikipedia excerpt (CC BY-SA 4.0), see enrich.py
 ABOUT_MAX = 401  # enrich.EXCERPT_MAX plus a closing "…"
 WIKIPEDIA = ("https://ar.wikipedia.org/wiki/", "https://en.wikipedia.org/wiki/")
+# An infobox's name that Wikipedia's plain-text extract sometimes leaves at the start.
+_TEMPLATE_LEFTOVER = re.compile(r"^\s*(?:قالب|Template):\s*بطاقة كتاب\s*")
+
+
+def clean_excerpt(text: str) -> str:
+    return _TEMPLATE_LEFTOVER.sub("", text)
 WISH_FIELDS = {"id", "title", "author", "publisher", "key", "priority", "price", "bought", "owned",
                "cover", "store", "storePrice", "order", "score", "points", "evidence", "readers", "about"}
 EVIDENCE_FIELDS = {"src", "year", "result", "rank"}
@@ -431,7 +437,7 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
         out["ratings"] = int(ol["ratings"])
     wiki = enrichment.get("wikipedia", {}).get(work) or {}
     if wiki.get("text") and wiki.get("url"):
-        out["about"] = {"text": wiki["text"], "url": wiki["url"], "title": wiki.get("page") or wiki.get("title", ""),
+        out["about"] = {"text": clean_excerpt(wiki["text"]), "url": wiki["url"], "title": wiki.get("page") or wiki.get("title", ""),
                         "lang": wiki.get("lang", "ar")}
     return out
 
@@ -604,7 +610,7 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         item.update(recs[w.row])
         wiki = enrichment.get("wikipedia", {}).get(lookup_key(w.title, w.author)) or {}
         if wiki.get("text") and wiki.get("url"):
-            item["about"] = {"text": wiki["text"], "url": wiki["url"], "title": wiki.get("page") or wiki.get("title", ""),
+            item["about"] = {"text": clean_excerpt(wiki["text"]), "url": wiki["url"], "title": wiki.get("page") or wiki.get("title", ""),
                              "lang": wiki.get("lang", "ar")}
         if w.bought:
             item["bought"] = True

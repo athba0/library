@@ -371,7 +371,7 @@ def wiki_get(url: str, params: dict) -> dict:
 
 def excerpt(text: str) -> str:
     """The first sentences of `text`, at most EXCERPT_MAX characters."""
-    text = " ".join(text.split())
+    text = bd.clean_excerpt(" ".join(text.split()))
     if len(text) <= EXCERPT_MAX:
         return text
     out = ""
