@@ -264,6 +264,38 @@ class BuildTest(unittest.TestCase):
         books, _, _ = self.build(enrichment=enrichment)
         self.assertFalse(any("price" in b for b in books["books"]))  # prices need showRetailPrices
 
+    def test_open_library_gives_the_isbn_of_the_same_edition_only(self):
+        penguin = bd.edition_key("Pride and Prejudice", "Jane Austen", "Penguin")
+        enrichment = {"oleditions": {penguin: {"isbn": "9780141439518", "cover": 123, "publisher": "Penguin Books"}}}
+        books, _, _ = self.build(enrichment=enrichment)
+        book = next(b for b in books["books"] if b["title"] == "Pride and Prejudice")
+        self.assertEqual(book["isbn"], "9780141439518")
+        self.assertEqual(book["cover"], bd.OL_COVER.format(123))
+
+    def test_wishlist_publisher_cover_and_store_price(self):
+        wishlist = [("الطاعون (كامو)", "ألبير كامو", "دار الآداب", "Medium", 300, "New", False, None),
+                    ("العطر", "باتريك زوسكيند", None, "Low", 500, "New", False, None)]
+        plague = bd.edition_key("الطاعون (كامو)", "ألبير كامو", "دار الآداب")
+        perfume = bd.edition_key("العطر", "باتريك زوسكيند", "")
+        enrichment = {"neelwafurat": {
+            plague: {"id": "lbb1-2", "edition": True, "price": 40.0, "currency": "QAR", "checked": "2026-12-15",
+                     "cover": "https://www.neelwafurat.com/images/lb/1.jpg"},
+            perfume: {"id": "egb3-4", "edition": False, "price": 29.0, "currency": "QAR",
+                      "otherCover": "https://www.neelwafurat.com/images/eg/3.jpg"},
+        }}
+        _, doc, _ = self.build(wishlist=wishlist, enrichment=enrichment, config={"showWishlistPrices": True})
+        plague_item, perfume_item = doc["items"]
+        self.assertEqual(plague_item["publisher"], "دار الآداب")
+        self.assertEqual(plague_item["storePrice"], {"amount": 40.0, "currency": "QAR", "checked": "2026-12-15"})
+        self.assertEqual(plague_item["store"], bd.NWF_ITEM + "lbb1-2")
+        # Another edition: a link and a cover, but not its price.
+        self.assertEqual(perfume_item["cover"], "https://www.neelwafurat.com/images/eg/3.jpg")
+        self.assertNotIn("storePrice", perfume_item)
+        _, doc, _ = self.build(wishlist=wishlist, enrichment=enrichment)
+        self.assertFalse(any("storePrice" in i or "price" in i for i in doc["items"]))
+        doc["items"][0]["storePrice"] = {"amount": 1, "currency": "QAR", "paid": 2}
+        self.assertTrue(bd.audit({"books": []}, doc, {"showWishlistPrices": True}))
+
     def test_volumes_under_one_title_get_no_edition_details(self):
         def book(row, title, vol, author="فيودور دوستويفسكي"):
             return bd.Book(row, title, author, vol, "المركز الثقافي العربي", "رواية مترجمة", "1-1", "")

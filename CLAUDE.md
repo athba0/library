@@ -137,9 +137,15 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   prices paid or money spent, and `Unconfirmed` rows (not physically in the house).
   Nor how many copies of a book are in the house: Nasser had the "2 copies"
   badge removed (14 Dec 2026), and the audit rejects a `copies` field.
-- Wishlist: publish title, author and priority. Prices are hidden unless Nasser
+- Wishlist: publish title, author, publisher and priority. Prices are hidden unless Nasser
   turns them on (`config.showWishlistPrices`). **He turned them on (13 Dec 2026)**,
   so the estimated max price is published. Prices paid and totals never are.
+- Wishlist covers and store prices (decided 15 Dec 2026): each item gets a cover and a
+  Neel wa Furat link (`enrich.py neelwafurat --wishlist`). The store's price is shown
+  only for the same edition (same publisher), in its own currency, with the date it
+  was checked, and roughly converted to pounds at `config.egpPer` (1 QAR ≈ 14.8 EGP).
+  The site can group the wishlist by priority or by publisher. Amazon.eg was asked for
+  and ruled out: its robots.txt disallows every page to Claude's user agents.
 - The build's `audit()` enforces this list: it fails if a record has a field
   outside the allowed set, if Notes text appears in the output (outside a Wikipedia
   excerpt, which may quote a series name that is also a note), or if the book
@@ -210,6 +216,13 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
 - When the chosen listing has no picture, another matching edition's cover is kept as
   `otherCover` and used last.
 - `--retry` looks up again only the cached books with no match or no cover.
+- ISBNs are published only for the book's own edition (Nasser chose this, 15 Dec
+  2026, over borrowing another edition's ISBN). Sources, in order: Neel wa Furat's
+  page for the same edition, then `scripts/enrich.py oleditions`, which asks Open
+  Library for an edition of the same work under the same publisher (`same_publisher`)
+  whose own title matches and whose first author is ours (adaptations list the
+  adapter first). A book with no publisher in the Sheet cannot get an ISBN: 475 rows
+  had none on 15 Dec 2026.
 - `scripts/enrich.py wikipedia` finds each work on Wikidata (label search, then
   Wikipedia's full-text search), keeps an item only if it has an author (P50) who
   passes `author_matches()`, a title that passes `title_matches()`, is not a film,

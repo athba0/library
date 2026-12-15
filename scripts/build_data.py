@@ -56,7 +56,9 @@ BOOK_FIELDS = {"id", "title", "author", "vol", "publisher", "category", "lang", 
 ABOUT_FIELDS = {"text", "url", "title", "lang"}  # a Wikipedia excerpt (CC BY-SA 4.0), see enrich.py
 ABOUT_MAX = 401  # enrich.EXCERPT_MAX plus a closing "…"
 WIKIPEDIA = ("https://ar.wikipedia.org/wiki/", "https://en.wikipedia.org/wiki/")
-WISH_FIELDS = {"id", "title", "author", "priority", "price", "bought", "owned"}
+WISH_FIELDS = {"id", "title", "author", "publisher", "key", "priority", "price", "bought", "owned",
+               "cover", "store", "storePrice"}
+STORE_PRICE_FIELDS = {"amount", "currency", "checked"}
 
 DEFAULT_CONFIG = {
     "showWishlistPrices": False,
@@ -127,6 +129,7 @@ class Wish:
     price: float | None
     bought: bool
     sheet_says_owned: bool | None  # None when the export has no cached formula value
+    publisher: str = ""
 
 
 class Report:
@@ -235,7 +238,7 @@ def read_wishlist(wb, report: Report) -> list[Wish]:
         sheet_says = None if already in (None, "") else str(already).lstrip().startswith("⚠")
         bought = row[6] is True or str(row[6]).strip().upper() == "TRUE"
         price = parse_price(row[4], f"{where}, column E", report)
-        wishes.append(Wish(rownum, title, author, priority, price, bought, sheet_says))
+        wishes.append(Wish(rownum, title, author, priority, price, bought, sheet_says, publisher))
     return wishes
 
 
@@ -340,7 +343,8 @@ def read_enrichment(folder: Path = ENRICHMENT_DIR) -> dict[str, dict]:
     sources = {}
     for path in sorted(folder.glob("*.json")) if folder.exists() else []:
         entries = json.loads(path.read_text(encoding="utf-8"))
-        sources[path.stem] = {e["key"]: e["match"] for e in entries if e.get("match")}
+        sources[path.stem] = {e["key"]: {**e["match"], **({"checked": e["checked"]} if e.get("checked") else {})}
+                             for e in entries if e.get("match")}
     return sources
 
 
@@ -371,13 +375,19 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
     if work in split:
         ol = {k: v for k, v in ol.items() if k != "pages"}
         edition = {k: v for k, v in edition.items() if k == "cover"}
+    # Open Library's record of the same edition (same publisher), for books whose
+    # edition Neel wa Furat does not sell (enrich.py oleditions).
+    own = enrichment.get("oleditions", {}).get(edition_key(book.title, book.author, book.publisher)) or {}
+    if work in split:
+        own = {}
     out = {}
-    if edition.get("isbn"):
-        out["isbn"] = str(edition["isbn"])
+    if edition.get("isbn") or own.get("isbn"):
+        out["isbn"] = str(edition.get("isbn") or own["isbn"])
     pages = edition.get("pages") or ol.get("pages")
     if pages:
         out["pages"] = int(pages)
-    cover = (edition.get("cover") or (OL_COVER.format(int(ol["cover"])) if ol.get("cover") else None)
+    cover = (edition.get("cover") or (OL_COVER.format(int(own["cover"])) if own.get("cover") else None)
+             or (OL_COVER.format(int(ol["cover"])) if ol.get("cover") else None)
              or store.get("cover") or store.get("otherCover"))  # the last is another edition's
     if cover:
         out["cover"] = cover
@@ -393,6 +403,25 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
     if wiki.get("text") and wiki.get("url"):
         out["about"] = {"text": wiki["text"], "url": wiki["url"], "title": wiki.get("page") or wiki.get("title", ""),
                         "lang": wiki.get("lang", "ar")}
+    return out
+
+
+def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
+    """Cover and Neel wa Furat link for a wishlist item (`enrich.py neelwafurat --wishlist`).
+    The store's price is given only for the same edition (same publisher), with its
+    currency and the date it was checked, and only while wishlist prices are shown."""
+    entry = enrichment.get("neelwafurat", {}).get(edition_key(wish.title, wish.author, wish.publisher)) or {}
+    out = {}
+    cover = entry.get("cover") or entry.get("otherCover")
+    if cover:
+        out["cover"] = cover
+    if entry.get("id"):
+        out["store"] = NWF_ITEM + entry["id"]
+    if (config["showWishlistPrices"] and entry.get("edition") and entry.get("price")
+            and entry.get("currency")):
+        out["storePrice"] = {"amount": float(entry["price"]), "currency": str(entry["currency"])}
+        if entry.get("checked"):
+            out["storePrice"]["checked"] = entry["checked"]
     return out
 
 
@@ -445,9 +474,13 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         item = {"id": short_id(normalize(w.title), str(w.row)), "title": w.title}
         if w.author:
             item["author"] = w.author
+        if w.publisher:
+            item["publisher"] = w.publisher
+        item["key"] = normalize(f"{w.title} {w.author}")
         item["priority"] = w.priority.lower()
         if config["showWishlistPrices"] and w.price is not None:
             item["price"] = w.price
+        item.update(wish_store_details(w, enrichment, config))
         if w.bought:
             item["bought"] = True
         if owned:
@@ -527,8 +560,15 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
         extra = set(item) - WISH_FIELDS
         if extra:
             problems.append(f"Wishlist item {item.get('title')!r} has unpublishable fields: {sorted(extra)}")
-        if "price" in item and not config["showWishlistPrices"]:
+        if ("price" in item or "storePrice" in item) and not config["showWishlistPrices"]:
             problems.append("Wishlist prices are published although showWishlistPrices is false")
+        if "cover" in item and not item["cover"].startswith(COVER_HOSTS):
+            problems.append(f"Wishlist item {item.get('title')!r} has a cover from an unexpected place: {item['cover']}")
+        if "store" in item and not item["store"].startswith(NWF_ITEM):
+            problems.append(f"Wishlist item {item.get('title')!r} links to an unexpected store page: {item['store']}")
+        sp = item.get("storePrice")
+        if sp is not None and (not isinstance(sp, dict) or set(sp) - STORE_PRICE_FIELDS or "currency" not in sp):
+            problems.append(f"Wishlist item {item.get('title')!r} has an unexpected store price: {sp!r}")
     if rows is not None:
         expected = sum(b.shelf != UNCONFIRMED for b in rows) if config["excludeUnconfirmed"] else len(rows)
         if books_doc["count"] != expected or len(books_doc["books"]) != expected:

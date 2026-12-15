@@ -189,7 +189,7 @@ const visible = new IntersectionObserver(
 // Watches `root` for drawn covers and asks Google Books for each as it comes into view.
 export function startCovers(root) {
   if (!data.config.googleBooksKey) return;
-  byId = new Map(data.books.map((b) => [b.id, b]));
+  byId = new Map([...data.books, ...data.wishlist].map((b) => [b.id, b]));
   const watch = () => {
     for (const el of root.querySelectorAll('.drawn-cover:not([data-watched])')) {
       el.dataset.watched = '1';

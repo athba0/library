@@ -6,5 +6,6 @@
   "showReadStatus": true,
   "showRetailPrices": true,
   "minRatings": 1,
-  "googleBooksKey": ""
+  "googleBooksKey": "",
+  "egpPer": { "QAR": 14.8 }
 }

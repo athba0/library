@@ -278,6 +278,61 @@ def openlibrary_lookup(book: bd.Book) -> dict:
     return {"match": None}
 
 
+OL_EDITION_FIELDS = ("key,title,author_name,editions,editions.key,editions.title,editions.publisher,"
+                     "editions.isbn,editions.cover_i")
+
+
+LATIN = re.compile("[A-Za-z]")
+_LATIN_ISBN = ("9780", "9781", "979")  # English-language registration groups
+
+
+def own_edition(book: bd.Book, publisher: str, isbn: str) -> bool:
+    """Is an Open Library edition the book's own? Our publisher's words must all be in
+    theirs («Penguin Readers» is not «Penguin Books»), it is no audiobook, and an
+    English book's ISBN is registered in an English-language group (Open Library
+    holds some foreign ISBNs under English editions)."""
+    ours, theirs = bd.publisher_words(book.publisher), bd.publisher_words(publisher)
+    if not ours or not ours <= theirs or "audio" in publisher.lower():
+        return False
+    return not (LATIN.search(book.title) and not isbn.startswith(_LATIN_ISBN))
+
+
+def oleditions_lookup(book: bd.Book) -> dict:
+    """The ISBN (and cover) of the book's own edition on Open Library: same work, and an
+    edition whose publisher is the book's (bd.same_publisher). Used for books whose
+    edition Neel wa Furat does not sell. Another publisher's edition is never taken."""
+    title, author = book.title, book.author
+    query_title = bd._BRACKETS.sub("", title).split(" / ")[0].strip().replace('"', "")
+    publisher = publisher_query(book.publisher)
+    if not publisher:
+        return {"match": None}
+    parts = [f'title:"{query_title}"', f"publisher:({publisher})"]
+    surname = first_surname(author)
+    if surname:
+        parts.append(f"author:({surname})")
+    data = get_json(OL_SEARCH, {"q": " ".join(parts), "fields": OL_EDITION_FIELDS, "limit": 5})
+    for doc in data.get("docs", []):
+        # The first named author must be ours: an adaptation (Odyr's graphic «Animal
+        # Farm») lists the original author after its own.
+        if not (title_matches(title, doc.get("title", ""), in_series(title, author))
+                and author_matches(author, (doc.get("author_name") or [])[:1])):
+            continue
+        for ed in (doc.get("editions") or {}).get("docs", []):
+            publishers = ed.get("publisher") or []
+            ed_title = ed.get("title") or ""
+            # The edition itself must be this book, not a volume that bundles it with others.
+            if (not title_matches(title, ed_title, in_series(title, author))
+                    or (" / " in ed_title and " / " not in title)):
+                continue
+            isbns = [i for i in ed.get("isbn") or [] if len(i) == 13] or ed.get("isbn") or []
+            publisher = next((p for p in publishers if isbns and own_edition(book, p, isbns[0])), None)
+            if publisher:
+                return {"match": {"work": doc.get("key"), "edition": ed.get("key"), "title": doc.get("title"),
+                                  "authors": doc.get("author_name") or [], "publisher": publisher,
+                                  "isbn": isbns[0], "cover": ed.get("cover_i")}}
+    return {"match": None}
+
+
 # --- Wikipedia (via Wikidata) ---------------------------------------------------
 # The book is found on Wikidata, which says what an item is and who wrote it, so a
 # film, a person or another author's book of the same name is not taken. The excerpt
@@ -602,6 +657,11 @@ SOURCES = {
     "wikipedia": (lambda b: bd.lookup_key(b.title, b.author), wikipedia_lookup, WIKI_PAUSE,
                   lambda e, m: title_matches(e["title"], m["title"], in_series(e["title"], e["author"]))
                   and author_matches(e["author"], m["authors"]) and not m["page"].startswith(LIST_PAGES)),
+    "oleditions": (lambda b: bd.edition_key(b.title, b.author, b.publisher), oleditions_lookup, 1.0,
+                   lambda e, m: title_matches(e["title"], m["title"], in_series(e["title"], e["author"]))
+                   and author_matches(e["author"], m["authors"])
+                   and own_edition(bd.Book(0, e["title"], e["author"], "", e["publisher"], "", "", ""),
+                                   m["publisher"], m["isbn"])),
     "neelwafurat": (lambda b: bd.edition_key(b.title, b.author, b.publisher), neelwafurat_lookup, NWF_PAUSE,
                     lambda e, m: truncated_title_matches(e["title"], m["title"], in_series(e["title"], e["author"]))
                     and author_matches(e["author"], [m["author"]])),
@@ -624,6 +684,26 @@ def catalogue_books(xlsx: Path, key) -> list[tuple[str, bd.Book]]:
     SERIES.update(find_series(rows))
     seen, books = set(), []
     for b in sorted(rows, key=bd.shelf_sort_key):
+        k = key(b)
+        if k not in seen:
+            seen.add(k)
+            books.append((k, b))
+    return books
+
+
+def wishlist_books(xlsx: Path, key) -> list[tuple[str, bd.Book]]:
+    """(key, book) for each distinct wishlist item, as a Book with no shelf, so the
+    same lookups find its cover, store link and, for the same edition, its price."""
+    import openpyxl
+
+    wb = openpyxl.load_workbook(xlsx, read_only=True, data_only=True)
+    try:
+        wishes = bd.read_wishlist(wb, bd.Report())
+    finally:
+        wb.close()
+    seen, books = set(), []
+    for w in wishes:
+        b = bd.Book(w.row, w.title, w.author, "", w.publisher, "", "", "")
         k = key(b)
         if k not in seen:
             seen.add(k)
@@ -655,10 +735,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--refresh", action="store_true", help="look up works that are already cached")
     parser.add_argument("--retry", action="store_true",
                         help="look up again the cached books that have no match or no cover")
+    parser.add_argument("--wishlist", action="store_true", help="look up the Wishlist's books instead")
     args = parser.parse_args(argv)
 
     key, lookup, pause, still_matches = SOURCES[args.source]
-    books = catalogue_books(args.xlsx, key)
+    books = catalogue_books(args.xlsx, key)  # also fills SERIES, which the title rules need
+    if args.wishlist:
+        books = wishlist_books(args.xlsx, key)
     cache = read_cache(args.source)
     # Matching rules get stricter over time. A cached match that fails them now is
     # dropped, so the book is looked up again below.
@@ -671,6 +754,11 @@ def main(argv: list[str] | None = None) -> int:
         return not m or not (m.get("cover") or m.get("otherCover"))
 
     todo = [(k, b) for k, b in books if args.refresh or k not in cache or (args.retry and missing(k))]
+    if args.source == "oleditions":
+        # Only books with a publisher whose own edition Neel wa Furat has no ISBN for.
+        nwf = read_cache("neelwafurat")
+        has_isbn = {k for k, v in nwf.items() if (v.get("match") or {}).get("edition") and v["match"].get("isbn")}
+        todo = [(k, b) for k, b in todo if b.publisher and k not in has_isbn]
     cached = len(books) - len(todo)
     if args.limit:
         todo = todo[: args.limit]
