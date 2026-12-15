@@ -579,7 +579,7 @@ select { padding: 0.4rem 0.6rem; inline-size: 100%; }
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
   }
   .category-list { columns: 2; }
-  .results:not(.numbered) { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
+  .results { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
   .verdict ~ .results { grid-template-columns: 1fr; }
   .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
