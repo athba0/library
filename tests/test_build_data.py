@@ -61,7 +61,8 @@ def make_workbook(path, catalogue_rows, wishlist_rows, catalogue_header=None, re
     wl.append(["Spent so far (EGP)", 0, "Estimated total (EGP)", 1000])
     wl.append(["Still to buy", 3])
     wl.append(["Max price = estimated Egyptian retail price (EGP), late 2026."])
-    wl.append(list(bd.WISHLIST_HEADERS))
+    # Column I ("Why recommended") is added when a row has a ninth value.
+    wl.append(list(bd.WISHLIST_HEADERS) + ([bd.WHY_HEADER] if any(len(r) > 8 for r in wishlist_rows) else []))
     for row in wishlist_rows:
         wl.append(list(row))
     wl.append([None, None, None, None, None, None, False, None])  # an empty checkbox row
@@ -296,6 +297,50 @@ class BuildTest(unittest.TestCase):
         doc["items"][0]["storePrice"] = {"amount": 1, "currency": "QAR", "paid": 2}
         self.assertTrue(bd.audit({"books": []}, doc, {"showWishlistPrices": True}))
 
+    def test_wishlist_score_order_evidence_and_publisher_remarks(self):
+        wishlist = [
+            # Low priority but strong evidence: still after every High book.
+            ("الشيخ والبحر", "إرنست همينغوي", "إبهار", "Low", 300, "New", False, None,
+             "Bokklubben World Library (100 authors' choice); BBC Big Read; Pulitzer Prize (fiction) winner; "
+             "Open Library readers 3.9/5 (248 ratings)"),
+            ("موت صغير", "محمد حسن علوان", "دار الساقي", "High", 1000, "New", False, None, "Arabic Booker 2017 winner"),
+            ("الجرس الزجاجي", "سيلفيا بلاث", "Ordered 2024 (عصير الكتب) — not on your shelves", "High", 650,
+             "New", False, None, "Open Library readers 4.1/5 (83 ratings)"),
+            ("الحفيدة الأميركية", "إنعام كجه جي", None, "High", 649, "New", False, None, None),
+            ("العطر", "باتريك زوسكيند", None, "Medium", 500, "New", True, 420, "Something new; BBC Big Read"),
+            ("ما وراء الخير والشر", "فريدريك نيتشه", None, "Medium", 450, "New", False, None,
+             "Open Library readers 4.0/5 (1 ratings)"),
+        ]
+        catalogue = CATALOGUE + [("هكذا تكلم زرادشت", "فريدريك نيتشه", None, None, "فلسفة", "1-2", None)]
+        wiki = {bd.lookup_key("موت صغير", "محمد حسن علوان"): {
+            "text": "رواية لمحمد حسن علوان.", "url": "https://ar.wikipedia.org/wiki/x", "page": "موت صغير", "lang": "ar"}}
+        _, doc, report = self.build(catalogue=catalogue, wishlist=wishlist, enrichment={"wikipedia": wiki})
+        sea, death, bell, granddaughter, perfume, nietzsche = doc["items"]
+        self.assertEqual(sea["evidence"], [{"src": "worldLibrary", "result": "listed"}, {"src": "bigRead", "result": "listed"},
+                                           {"src": "pulitzerFiction", "result": "winner"}])
+        self.assertEqual(sea["readers"], {"avg": 3.9, "count": 248})
+        self.assertEqual(sea["points"]["prizes"], 6)  # 2.5 + 1.5 + 2.5, capped at 6
+        self.assertEqual(death["evidence"], [{"src": "ipaf", "result": "winner", "year": 2017}])
+        self.assertEqual(death["score"], 3.0)
+        self.assertEqual(death["about"]["text"], "رواية لمحمد حسن علوان.")
+        # A remark about an order is not a publisher.
+        self.assertNotIn("publisher", bell)
+        self.assertNotIn("Ordered", json.dumps(doc, ensure_ascii=False))
+        # No evidence at all: score 0, still ordered by priority.
+        self.assertEqual((granddaughter["score"], granddaughter.get("evidence")), (0.0, None))
+        # Too few ratings count for nothing; an author already in the library adds a point.
+        self.assertEqual(nietzsche["points"], {"prizes": 0, "readers": 0, "fit": 1.0})
+        self.assertNotIn("readers", nietzsche)
+        # Order: High by score (death 3.0 > bell 2.2 from readers > granddaughter 0), then Medium,
+        # then Low. Bought books get no number.
+        self.assertEqual(bell["score"], 2.2)
+        self.assertEqual([death["order"], bell["order"], granddaughter["order"], nietzsche["order"], sea["order"]],
+                         [1, 2, 3, 4, 5])
+        self.assertNotIn("order", perfume)
+        self.assertTrue(any("Something new" in w for w in report.warnings))
+        doc["items"][0]["evidence"].append({"src": "x", "note": "y"})
+        self.assertTrue(bd.audit({"books": []}, doc, {}))
+
     def test_volumes_under_one_title_get_no_edition_details(self):
         def book(row, title, vol, author="فيودور دوستويفسكي"):
             return bd.Book(row, title, author, vol, "المركز الثقافي العربي", "رواية مترجمة", "1-1", "")
@@ -397,3 +442,14 @@ class PublishedDataTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AseeralkotbTest(unittest.TestCase):
+    def test_isbn_check_digit_and_sets(self):
+        import aseeralkotb as asr
+        self.assertTrue(asr.valid_isbn("9789953688978"))
+        self.assertFalse(asr.valid_isbn("9789953688979"))
+        self.assertTrue(asr.valid_isbn("0306406152"))
+        self.assertTrue(asr.is_set("وحي القلم", "وحي القلم ( 3 أجزاء)"))
+        self.assertFalse(asr.is_set("وحي القلم", "وحي القلم"))
+        self.assertFalse(asr.is_set("آنا كارنينا (جزءان)", "آنا كارنينا (جزءان)"))

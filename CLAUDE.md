@@ -76,7 +76,14 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
 - Prices are estimated Egyptian retail prices for late 2026. Expect about 20% off
   at the Cairo International Book Fair (20 Jan – 2 Feb 2027). 1 QAR ≈ 14.8 EGP.
 - Column I, `Why recommended` (added 14 Dec 2026), names the outside evidence for each
-  row Claude added. The build reads only columns A–H, so it is never published.
+  row, `; `-separated, in fixed wordings (`Arabic Booker 2017 winner`, `BBC Big Read`,
+  `Open Library readers 4.1/5 (83 ratings)`). The original 103 rows got theirs on
+  15 Dec 2026 from the same sources; 45 of them have none. The build parses it
+  (`EVIDENCE_RULES` in `build_data.py`) and publishes it as structured evidence; a
+  wording it does not know is a warning and scores nothing.
+- Three original rows (105–107) hold a remark about a 2024 order in the Publisher
+  column. `NOT_A_PUBLISHER` keeps such remarks off the site and the audit rejects them.
+
 - Nasser asked (14 Dec 2026) for the list to grow from 103 to 500 rows, picked from
   what is "really recommended and highly rated online". Claude's 397 rows (Sheet rows
   108–504) rest on outside evidence only:
@@ -100,6 +107,31 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   author in brackets, as the older rows do («الورم (إبراهيم الكوني)»). The working
   files (candidates, store lookups, scripts) are in `data/enrichment/wishlist/`
   (gitignored).
+
+### Recommendation score and buying order (decided 15 Dec 2026)
+
+Nasser asked for the logic behind the recommendations, an order, a rating and a brief.
+`recommend()` in `build_data.py` gives each wish a score out of 10, shown with its
+breakdown and evidence under «لماذا؟», and the wishlist page explains it under
+«كيف اختيرت هذه الكتب، وكيف رُتّبت؟»:
+
+- prizes and lists, at most 6: Arabic Booker winner 3, shortlist 2, longlist 1; Booker,
+  International Booker, Pulitzer, Baillie Gifford winner 2.5, shortlist 1.2; Sheikh Zayed
+  (literature) 2.5, other Zayed branches 1.5; Katara and the Mahfouz Medal 2; World Library
+  2.5; Le Monde, Modern Library, Guardian and the Arab Writers Union 105 2 (3 for a numbered
+  top-ten place); BBC Big Read 1.5. These are the weights that picked the 397 added rows;
+- readers, −1 to 3, only with 10 or more Open Library ratings:
+  clamp((avg − 3.6) × 2.5, −1, 1.5) + 0.5 × min(log10(count), 3);
+- fit, 1 point when the catalogue holds another book by the author.
+
+The buying order numbers every wish not bought or owned: High, then Medium, then Low,
+and within each the higher score first. It is the page's default view. Wishlist books get
+a Wikipedia excerpt the same way as catalogue books (`enrich.py wikipedia --wishlist`).
+Claude does not write its own summaries: a brief must come from a licensed source.
+On 15 Dec 2026 three rows Claude had added turned out to repeat original rows under
+another translation's title (الشيخ والبحر, عناقيد الغضب, الناقوس الزجاجي). They were
+replaced with the next-ranked Arabic Booker longlist books, and their evidence moved to
+the original rows.
 
 ## Search normalization (must match the Sheet)
 
@@ -137,7 +169,8 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   prices paid or money spent, and `Unconfirmed` rows (not physically in the house).
   Nor how many copies of a book are in the house: Nasser had the "2 copies"
   badge removed (14 Dec 2026), and the audit rejects a `copies` field.
-- Wishlist: publish title, author, publisher and priority. Prices are hidden unless Nasser
+- Wishlist: publish title, author, publisher, priority, the evidence from column I, the
+  score and buying order computed from it, and a Wikipedia excerpt. Prices are hidden unless Nasser
   turns them on (`config.showWishlistPrices`). **He turned them on (13 Dec 2026)**,
   so the estimated max price is published. Prices paid and totals never are.
 - Wishlist covers and store prices (decided 15 Dec 2026): each item gets a cover and a
@@ -154,8 +187,9 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
 - Extra details (decided 13 Dec 2026): ISBN, page count, cover, rating with its vote
   count, a link to the book's Neel wa Furat page, the store's current price, and read
   status are published. Covers are links to covers.openlibrary.org or
-  www.neelwafurat.com/images/, never copies in the repo; the audit rejects any other
-  host. A price is published only while `showRetailPrices` is on, only for the same
+  www.neelwafurat.com/images/; the audit rejects any other host. The one exception is
+  aseeralkotb covers (below), which are copied into `site/covers/` at Nasser's request
+  so that visitors never load aseeralkotb's servers. A price is published only while `showRetailPrices` is on, only for the same
   edition (same publisher), and always with its currency. It is never what Nasser paid.
 - Publishers' descriptions are copyrighted. Do not copy them into the site or the repo;
   the store link is how a visitor reads one.
@@ -253,6 +287,18 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   its `/.well-known/search` endpoint instead of crawling pages, and its pages sit
   behind a JavaScript bot check: do not work around that check. diwanegypt.com is
   behind a Cloudflare challenge, and kotobna.net's robots.txt disallows `/search`.
+- aseeralkotb data (15 Dec 2026): Nasser put `aseeralkotb110000.json` in the repo folder,
+  his own copy of about 70,000 records from aseeralkotb's book API (669 MB, gitignored,
+  never committed). `scripts/aseeralkotb.py` reads it on this Mac and matches only the
+  book's own edition (same normalized title, `same_publisher`); their author names are
+  mostly Latin transliterations and cannot be compared. It keeps the ISBN (check digit
+  valid; an English title needs a 978-0/978-1/979 ISBN; none for a set listed in
+  brackets), page count and year, and for a book no other source gives a cover, downloads
+  the cover once into `site/covers/asr-<id>.webp` (about 90 files, 1 MB). Nasser also
+  asked for its descriptions and prices. Descriptions are publishers' copyrighted text
+  and stay off the site and out of the repo. Prices are not published; `--prices`
+  prints a private estimate. Neither Claude nor the scripts call aseeralkotb's API:
+  only the cover files are fetched, from its CDN.
 
 ## Conventions
 

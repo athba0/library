@@ -23,6 +23,7 @@ import datetime as dt
 import gzip
 import hashlib
 import json
+import math
 import re
 import sys
 from collections import Counter
@@ -57,7 +58,11 @@ ABOUT_FIELDS = {"text", "url", "title", "lang"}  # a Wikipedia excerpt (CC BY-SA
 ABOUT_MAX = 401  # enrich.EXCERPT_MAX plus a closing "…"
 WIKIPEDIA = ("https://ar.wikipedia.org/wiki/", "https://en.wikipedia.org/wiki/")
 WISH_FIELDS = {"id", "title", "author", "publisher", "key", "priority", "price", "bought", "owned",
-               "cover", "store", "storePrice"}
+               "cover", "store", "storePrice", "order", "score", "points", "evidence", "readers", "about"}
+EVIDENCE_FIELDS = {"src", "year", "result", "rank"}
+READERS_FIELDS = {"avg", "count"}
+POINTS_FIELDS = {"prizes", "readers", "fit"}
+WHY_HEADER = "Why recommended"  # Wishlist column I: the outside evidence for each row
 STORE_PRICE_FIELDS = {"amount", "currency", "checked"}
 
 DEFAULT_CONFIG = {
@@ -130,6 +135,7 @@ class Wish:
     bought: bool
     sheet_says_owned: bool | None  # None when the export has no cached formula value
     publisher: str = ""
+    why: str = ""  # column I, the outside evidence ("; "-separated)
 
 
 class Report:
@@ -214,12 +220,18 @@ def parse_price(value, where: str, report: Report) -> float | None:
     return int(number) if number.is_integer() else number
 
 
+# A remark about an order, written where the publisher goes. Never published.
+NOT_A_PUBLISHER = re.compile(r"(?i)\border(ed)?\b|shelves")
+
+
 def read_wishlist(wb, report: Report) -> list[Wish]:
     rows = get_sheet(wb, WISHLIST_SHEET).iter_rows(min_row=WISHLIST_HEADER_ROW, values_only=True)
-    check_headers(WISHLIST_SHEET, WISHLIST_HEADER_ROW, next(rows, ()), WISHLIST_HEADERS, report)
+    header = tuple(next(rows, ()))
+    check_headers(WISHLIST_SHEET, WISHLIST_HEADER_ROW, header, WISHLIST_HEADERS, report)
+    has_why = len(header) > 8 and str(header[8] or "").strip() == WHY_HEADER
     wishes = []
     for rownum, row in enumerate(rows, start=WISHLIST_HEADER_ROW + 1):
-        row = tuple(row) + (None,) * 8
+        row = tuple(row) + (None,) * 9
         where = f"{WISHLIST_SHEET} row {rownum}"
         title, author, publisher, priority = (
             cell_text(row[i], f"{where}, column {column_letter(i)}", report) for i in range(4)
@@ -238,7 +250,11 @@ def read_wishlist(wb, report: Report) -> list[Wish]:
         sheet_says = None if already in (None, "") else str(already).lstrip().startswith("⚠")
         bought = row[6] is True or str(row[6]).strip().upper() == "TRUE"
         price = parse_price(row[4], f"{where}, column E", report)
-        wishes.append(Wish(rownum, title, author, priority, price, bought, sheet_says, publisher))
+        if NOT_A_PUBLISHER.search(publisher):
+            # Three rows carry a remark about a 2024 order in the Publisher column.
+            publisher = ""
+        why = cell_text(row[8], f"{where}, column I", report) if has_why else ""
+        wishes.append(Wish(rownum, title, author, priority, price, bought, sheet_says, publisher, why))
     return wishes
 
 
@@ -306,7 +322,16 @@ def short_id(*parts: str) -> str:
 
 OL_COVER = "https://covers.openlibrary.org/b/id/{}-M.jpg"
 NWF_ITEM = "https://www.neelwafurat.com/itempage.aspx?id="
-COVER_HOSTS = ("https://covers.openlibrary.org/b/id/", "https://www.neelwafurat.com/images/")
+# A cover from aseeralkotb is downloaded once into site/covers/ (scripts/aseeralkotb.py)
+# and served from the site, so it is a relative path.
+LOCAL_COVERS = "covers/asr-"
+COVER_HOSTS = ("https://covers.openlibrary.org/b/id/", "https://www.neelwafurat.com/images/", LOCAL_COVERS)
+
+
+def local_cover(match: dict) -> str | None:
+    """The downloaded aseeralkotb cover, if the file is really there."""
+    cover = match.get("cover")
+    return cover if cover and cover.startswith(LOCAL_COVERS) and (SITE_DIR / cover).is_file() else None
 
 # Words that say what kind of firm a publisher is, not which one.
 _PUBLISHER_WORDS = {normalize(w) for w in (
@@ -378,17 +403,22 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
     # Open Library's record of the same edition (same publisher), for books whose
     # edition Neel wa Furat does not sell (enrich.py oleditions).
     own = enrichment.get("oleditions", {}).get(edition_key(book.title, book.author, book.publisher)) or {}
+    # aseeralkotb's listing of the same edition, from Nasser's copy of its data.
+    asr = enrichment.get("aseeralkotb", {}).get(edition_key(book.title, book.author, book.publisher)) or {}
     if work in split:
         own = {}
+        asr = {k: v for k, v in asr.items() if k == "cover"}
     out = {}
-    if edition.get("isbn") or own.get("isbn"):
-        out["isbn"] = str(edition.get("isbn") or own["isbn"])
-    pages = edition.get("pages") or ol.get("pages")
+    isbn = edition.get("isbn") or own.get("isbn") or asr.get("isbn")
+    if isbn:
+        out["isbn"] = str(isbn)
+    pages = edition.get("pages") or asr.get("pages") or ol.get("pages")
     if pages:
         out["pages"] = int(pages)
     cover = (edition.get("cover") or (OL_COVER.format(int(own["cover"])) if own.get("cover") else None)
              or (OL_COVER.format(int(ol["cover"])) if ol.get("cover") else None)
-             or store.get("cover") or store.get("otherCover"))  # the last is another edition's
+             or store.get("cover") or local_cover(asr)
+             or store.get("otherCover"))  # the last is another edition's
     if cover:
         out["cover"] = cover
     if config["showRetailPrices"] and edition.get("price") and edition.get("currency"):
@@ -411,8 +441,9 @@ def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
     The store's price is given only for the same edition (same publisher), with its
     currency and the date it was checked, and only while wishlist prices are shown."""
     entry = enrichment.get("neelwafurat", {}).get(edition_key(wish.title, wish.author, wish.publisher)) or {}
+    asr = enrichment.get("aseeralkotb", {}).get(edition_key(wish.title, wish.author, wish.publisher)) or {}
     out = {}
-    cover = entry.get("cover") or entry.get("otherCover")
+    cover = entry.get("cover") or local_cover(asr) or entry.get("otherCover")
     if cover:
         out["cover"] = cover
     if entry.get("id"):
@@ -422,6 +453,94 @@ def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
         out["storePrice"] = {"amount": float(entry["price"]), "currency": str(entry["currency"])}
         if entry.get("checked"):
             out["storePrice"]["checked"] = entry["checked"]
+    return out
+
+
+# --- Why a wishlist book is recommended (see CLAUDE.md, "Recommendation score") --
+# Each piece of evidence in column I, as the Sheet words it, with the points it earns.
+# The points follow the ranking that picked the 397 books added on 14 Dec 2026.
+EVIDENCE_RULES = [  # (pattern, src, fixed result or None, points by result)
+    (r"Arabic Booker (?P<year>\d{4}) (?P<result>winner|shortlist|longlist)", "ipaf", None,
+     {"winner": 3, "shortlist": 2, "longlist": 1}),
+    (r"International Booker Prize (?P<result>winner|shortlist)", "intlBooker", None, {"winner": 2.5, "shortlist": 1.2}),
+    (r"Booker Prize (?P<result>winner|shortlist)", "booker", None, {"winner": 2.5, "shortlist": 1.2}),
+    (r"Pulitzer Prize \(fiction\) (?P<result>winner|shortlist)", "pulitzerFiction", None,
+     {"winner": 2.5, "shortlist": 1.2}),
+    (r"Pulitzer Prize \(non-fiction\) (?P<result>winner|shortlist)", "pulitzerNonfiction", None,
+     {"winner": 2.5, "shortlist": 1.2}),
+    (r"Baillie Gifford Prize \(non-fiction\) (?P<result>winner|shortlist)", "baillieGifford", None,
+     {"winner": 2.5, "shortlist": 1.2}),
+    (r"Katara Prize (?P<year>\d{4})", "katara", "winner", {"winner": 2}),
+    (r"Naguib Mahfouz Medal (?P<year>\d{4})", "mahfouz", "winner", {"winner": 2}),
+    (r"Sheikh Zayed Award \(literature\) (?P<year>\d{4})", "zayedLiterature", "winner", {"winner": 2.5}),
+    (r"Sheikh Zayed Award \(young author\) (?P<year>\d{4})", "zayedYoung", "winner", {"winner": 1.5}),
+    (r"Sheikh Zayed Award \(development\) (?P<year>\d{4})", "zayedDevelopment", "winner", {"winner": 1.5}),
+    (r"Arab Writers Union's 105 best Arabic novels(?: \(#(?P<rank>\d+)\))?", "awu105", "listed", {"listed": 2}),
+    (r"Bokklubben World Library \(100 authors' choice\)", "worldLibrary", "listed", {"listed": 2.5}),
+    (r"Le Monde's 100 books of the century", "leMonde", "listed", {"listed": 2}),
+    (r"Modern Library 100 best novels", "modernLibraryNovels", "listed", {"listed": 2}),
+    (r"Modern Library 100 best non-fiction", "modernLibraryNonfiction", "listed", {"listed": 2}),
+    (r"Guardian's 100 best novels in English", "guardian", "listed", {"listed": 2}),
+    (r"BBC Big Read", "bigRead", "listed", {"listed": 1.5}),
+]
+EVIDENCE_RULES = [(re.compile(p + "$"), src, fixed, pts) for p, src, fixed, pts in EVIDENCE_RULES]
+READERS_RE = re.compile(r"Open Library readers (?P<avg>\d(?:\.\d+)?)/5 \((?P<count>\d+) ratings\)$")
+PRIZE_CAP = 6        # prizes and lists together earn at most this
+MIN_READERS = 10     # fewer ratings than this say nothing
+RANKED_AWU = 3       # a numbered place in the Arab Writers Union list (its top ten) earns this
+
+
+def parse_evidence(why: str, where: str, report: Report) -> tuple[list[dict], dict | None, float]:
+    """Column I -> (evidence items, readers' rating, prize points)."""
+    items, readers, points = [], None, 0.0
+    for part in (p.strip() for p in why.split(";")):
+        if not part:
+            continue
+        m = READERS_RE.match(part)
+        if m:
+            readers = {"avg": float(m["avg"]), "count": int(m["count"])}
+            continue
+        for rx, src, fixed, pts in EVIDENCE_RULES:
+            m = rx.match(part)
+            if m:
+                g = m.groupdict()
+                item = {"src": src, "result": fixed or g["result"]}
+                if g.get("year"):
+                    item["year"] = int(g["year"])
+                if g.get("rank"):
+                    item["rank"] = int(g["rank"])
+                items.append(item)
+                points += RANKED_AWU if g.get("rank") else pts[item["result"]]
+                break
+        else:
+            report.warnings.append(f"{where}: evidence {part!r} is not one the build knows, so it scores nothing.")
+    return items, readers, min(points, PRIZE_CAP)
+
+
+def readers_points(readers: dict | None) -> float:
+    """-1 to +3: how well readers rate it (-1 to +1.5) and how many rated it (up to +1.5)."""
+    if not readers or readers["count"] < MIN_READERS:
+        return 0.0
+    quality = max(-1.0, min(1.5, (readers["avg"] - 3.6) * 2.5))
+    return quality + min(math.log10(readers["count"]), 3) * 0.5
+
+
+def recommend(wishes: list[Wish], rows: list[Book], report: Report) -> dict[int, dict]:
+    """Score each wish out of 10 and number the ones still wanted in buying order:
+    High, then Medium, then Low; within each, the higher score first."""
+    authors = [surnames(b.author) for b in rows if b.author]
+    out = {}
+    for w in wishes:
+        evidence, readers, prizes = parse_evidence(w.why, f"{WISHLIST_SHEET} row {w.row}, column I", report)
+        mine = surnames(w.author)
+        fit = 1.0 if mine and any(same_author(mine, a) for a in authors) else 0.0
+        points = {"prizes": round(prizes, 1), "readers": round(readers_points(readers), 1), "fit": fit}
+        rec = {"score": round(max(0.0, min(10.0, prizes + readers_points(readers) + fit)), 1), "points": points}
+        if evidence:
+            rec["evidence"] = evidence
+        if readers and readers["count"] >= MIN_READERS:
+            rec["readers"] = readers
+        out[w.row] = rec
     return out
 
 
@@ -466,6 +585,7 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
 
     # Wishlist ----------------------------------------------------------------
     owned_index = [(title_words(b.title), surnames(b.author)) for b in rows]
+    recs = recommend(wishes, rows, report)
     items, disagreements = [], []
     for w in wishes:
         owned = owns(w, owned_index)
@@ -481,11 +601,23 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         if config["showWishlistPrices"] and w.price is not None:
             item["price"] = w.price
         item.update(wish_store_details(w, enrichment, config))
+        item.update(recs[w.row])
+        wiki = enrichment.get("wikipedia", {}).get(lookup_key(w.title, w.author)) or {}
+        if wiki.get("text") and wiki.get("url"):
+            item["about"] = {"text": wiki["text"], "url": wiki["url"], "title": wiki.get("page") or wiki.get("title", ""),
+                             "lang": wiki.get("lang", "ar")}
         if w.bought:
             item["bought"] = True
         if owned:
             item["owned"] = True
         items.append(item)
+
+    # Buying order: only what is still wanted gets a number.
+    rank = {p.lower(): i for i, p in enumerate(PRIORITIES)}
+    wanted = [i for i in items if not i.get("bought") and not i.get("owned")]
+    wanted.sort(key=lambda i: (rank[i["priority"]], -i["score"], i["key"]))
+    for n, item in enumerate(wanted, 1):
+        item["order"] = n
 
     today = dt.date.today().isoformat()
     books_doc = {"updated": today, "count": len(books), "books": books}
@@ -512,7 +644,9 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         f"{sum('about' in b for b in books)} with a Wikipedia excerpt. "
         f"{sum(b.read for b in rows)} marked as read.",
         f"Wishlist: {len(items)} items, {sum(w.bought for w in wishes)} bought, "
-        f"{sum('owned' in i for i in items)} already in the library.",
+        f"{sum('owned' in i for i in items)} already in the library; "
+        f"{sum('evidence' in i for i in items)} with prize or list evidence, {sum('readers' in i for i in items)} "
+        f"with readers' ratings, {sum('about' in i for i in items)} with a Wikipedia excerpt.",
     ]
     for w, owned in disagreements:
         report.lines.append(
@@ -566,6 +700,18 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
             problems.append(f"Wishlist item {item.get('title')!r} has a cover from an unexpected place: {item['cover']}")
         if "store" in item and not item["store"].startswith(NWF_ITEM):
             problems.append(f"Wishlist item {item.get('title')!r} links to an unexpected store page: {item['store']}")
+        about = item.get("about")
+        if about is not None and (not isinstance(about, dict) or set(about) - ABOUT_FIELDS
+                                  or not str(about.get("url", "")).startswith(WIKIPEDIA)
+                                  or len(about.get("text", "")) > ABOUT_MAX):
+            problems.append(f"Wishlist item {item.get('title')!r} has an unexpected description")
+        for ev in item.get("evidence", []):
+            if not isinstance(ev, dict) or set(ev) - EVIDENCE_FIELDS:
+                problems.append(f"Wishlist item {item.get('title')!r} has unexpected evidence: {ev!r}")
+        if set(item.get("readers") or {}) - READERS_FIELDS or set(item.get("points") or {}) - POINTS_FIELDS:
+            problems.append(f"Wishlist item {item.get('title')!r} has unexpected rating fields")
+        if NOT_A_PUBLISHER.search(item.get("publisher", "")):
+            problems.append(f"Wishlist item {item.get('title')!r} publishes a remark as its publisher")
         sp = item.get("storePrice")
         if sp is not None and (not isinstance(sp, dict) or set(sp) - STORE_PRICE_FIELDS or "currency" not in sp):
             problems.append(f"Wishlist item {item.get('title')!r} has an unexpected store price: {sp!r}")

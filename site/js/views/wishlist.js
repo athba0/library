@@ -1,13 +1,16 @@
-// Wishlist: grouped by priority or by publisher. Items already bought or already
-// in the library are hidden unless the visitor asks to see them.
+// Wishlist: in the suggested buying order, or grouped by priority or by publisher.
+// Each book shows its score out of 10, the evidence behind it and, where Wikipedia
+// has an article, a short excerpt. The build computes score and order (see
+// build_data.recommend). Items already bought or already in the library are
+// hidden unless the visitor asks to see them.
 
 import { data } from '../data.js';
 import { formatDate, lang, money, t } from '../i18n.js';
-import { esc } from '../ui.js';
+import { aboutBlock, esc } from '../ui.js';
 
 const PRIORITIES = ['high', 'medium', 'low'];
 let showDone = false;
-let groupBy = 'priority';
+let groupBy = 'order';
 
 export const title = () => t('wish.title');
 
@@ -30,6 +33,26 @@ function cover(item) {
          aria-hidden="true"><span dir="auto">${esc(item.title)}</span></div>`;
 }
 
+function evidenceLabel(e) {
+  const parts = [t(`ev.${e.src}`)];
+  if (e.year) parts.push(String(e.year));
+  if (e.result === 'winner' || e.result === 'shortlist' || e.result === 'longlist') parts.push(t(`wish.result.${e.result}`));
+  if (e.rank) parts.push(t('wish.rank', e.rank));
+  return parts.join(' · ');
+}
+
+// Why the book is on the list: its prizes and lists, readers' rating and fit.
+function whyBlock(item) {
+  const lines = (item.evidence || []).map((e) => `<li>${esc(evidenceLabel(e))}</li>`);
+  if (item.readers) {
+    lines.push(`<li>${esc(t('wish.readers'))}: <bdi>${esc(t('rating', item.readers.avg))}</bdi>
+      <span class="muted">(${esc(t('ratings', item.readers.count))})</span></li>`);
+  }
+  if (item.points?.fit) lines.push(`<li>${esc(t('wish.fit'))}</li>`);
+  if (!item.evidence && !item.readers) lines.unshift(`<li class="muted">${esc(t('wish.noEvidence'))}</li>`);
+  return `<details class="about why"><summary>${esc(t('wish.why'))}</summary><ul>${lines.join('')}</ul></details>`;
+}
+
 function wishItem(item, showPrices) {
   const prices = [];
   if (showPrices && item.price != null) {
@@ -48,24 +71,40 @@ function wishItem(item, showPrices) {
     tags.push(`<a class="store-link" href="${esc(item.store)}" target="_blank" rel="noopener noreferrer"
       title="${esc(hint)}">${esc(label)} <span aria-hidden="true">↗</span></a>`);
   }
-  if (groupBy === 'publisher') tags.push(`<span class="chip">${esc(t(`wish.${item.priority}`))}</span>`);
+  if (groupBy !== 'priority') tags.push(`<span class="chip">${esc(t(`wish.${item.priority}`))}</span>`);
   if (item.bought) tags.push(`<span class="status-tag">${esc(t('wish.bought'))}</span>`);
   else if (item.owned) tags.push(`<span class="status-tag">${esc(t('wish.owned'))}</span>`);
+
+  if (item.score != null) {
+    tags.unshift(`<span class="score" title="${esc(t('wish.scoreTitle', item.points))}">${esc(t('wish.score', item.score))}</span>`);
+  }
+  if (item.readers) {
+    tags.splice(1, 0, `<span class="rating" title="${esc(t('ratingSource'))}">${esc(t('rating', item.readers.avg))}
+      <span class="muted">(${esc(t('ratings', item.readers.count))})</span></span>`);
+  }
 
   const meta = [];
   if (item.publisher && groupBy !== 'publisher') meta.push(`<span dir="auto">${esc(item.publisher)}</span>`);
   meta.push(...prices);
 
+  const order = item.order ? `<span class="order" title="${esc(t('wish.orderTitle'))}">${esc(t('wish.order', item.order))}</span> ` : '';
   return `<li class="book${isDone(item) ? ' done' : ''}">
     ${cover(item)}
-    <p class="book-title" dir="auto">${esc(item.title)}</p>
+    <p class="book-title" dir="auto">${order}${esc(item.title)}</p>
     ${item.author ? `<p class="book-by" dir="auto">${esc(item.author)}</p>` : ''}
     ${meta.length ? `<p class="book-meta">${meta.join('<span aria-hidden="true"> · </span>')}</p>` : ''}
     ${tags.length ? `<p class="book-tags">${tags.join('')}</p>` : ''}
+    ${whyBlock(item)}
+    ${aboutBlock(item.about)}
   </li>`;
 }
 
+const byOrder = (a, b) => (a.order || 1e9) - (b.order || 1e9);
+
 function groups(items) {
+  if (groupBy === 'order') {
+    return [{ cls: 'order', heading: '', items: [...items].sort(byOrder) }];
+  }
   if (groupBy === 'publisher') {
     const byPublisher = new Map();
     for (const item of items) {
@@ -73,20 +112,19 @@ function groups(items) {
       if (!byPublisher.has(name)) byPublisher.set(name, []);
       byPublisher.get(name).push(item);
     }
-    const rank = (i) => PRIORITIES.indexOf(i.priority);
     const collator = new Intl.Collator(lang);
     return [...byPublisher]
       .sort(([a, x], [b, y]) => (!a) - (!b) || y.length - x.length || collator.compare(a, b))
       .map(([name, list]) => ({
         cls: 'publisher',
         heading: name ? `<span dir="auto">${esc(name)}</span>` : esc(t('wish.noPublisher')),
-        items: list.sort((a, b) => rank(a) - rank(b)),
+        items: list.sort(byOrder),
       }));
   }
   return PRIORITIES.map((priority) => ({
     cls: priority,
     heading: esc(t(`wish.${priority}`)),
-    items: items.filter((i) => i.priority === priority),
+    items: items.filter((i) => i.priority === priority).sort(byOrder),
   }));
 }
 
@@ -97,10 +135,14 @@ export function render(view) {
   view.innerHTML = `
     <h1>${esc(t('wish.title'))}</h1>
     <p class="intro">${esc(t('wish.intro'))}</p>
+    <details class="criteria"><summary>${esc(t('wish.howTitle'))}</summary>
+      ${t('wish.how').map((line) => `<p>${line}</p>`).join('')}
+    </details>
     ${showPrices ? `<p class="hint">${esc(t('wish.priceNote'))}</p>` : ''}
     <div class="wish-controls">
       <label>${esc(t('wish.groupBy'))}
         <select id="group-by">
+          <option value="order" ${groupBy === 'order' ? 'selected' : ''}>${esc(t('wish.byOrder'))}</option>
           <option value="priority" ${groupBy === 'priority' ? 'selected' : ''}>${esc(t('wish.byPriority'))}</option>
           <option value="publisher" ${groupBy === 'publisher' ? 'selected' : ''}>${esc(t('wish.byPublisher'))}</option>
         </select>
@@ -116,7 +158,7 @@ export function render(view) {
     const html = groups(items)
       .filter((g) => g.items.length)
       .map((g) => `<section class="wish-group ${g.cls}">
-        <h2>${g.heading} <span class="muted">(${esc(t('books', g.items.length))})</span></h2>
+        ${g.heading ? `<h2>${g.heading} <span class="muted">(${esc(t('books', g.items.length))})</span></h2>` : ''}
         <ol class="results">${g.items.map((i) => wishItem(i, showPrices)).join('')}</ol>
       </section>`)
       .join('');

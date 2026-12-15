@@ -61,14 +61,7 @@ export function bookItem(book, { compact = false, withShelf = true } = {}) {
   }
 
   // A few lines from the book's Wikipedia article, quoted under its licence.
-  const about = !compact && book.about
-    ? `<details class="about"><summary>${esc(t('about'))}</summary>
-         <p lang="${esc(book.about.lang)}" dir="auto">${esc(book.about.text)}</p>
-         <p class="about-credit">${t('aboutCredit', `<a href="${esc(book.about.url)}" target="_blank" rel="noopener noreferrer"
-           lang="${esc(book.about.lang)}" dir="auto">${esc(book.about.title)}</a>`)}
-           · <a href="${esc(t('licenseUrl'))}" target="_blank" rel="noopener noreferrer" lang="en">CC BY-SA 4.0</a></p>
-       </details>`
-    : '';
+  const about = compact ? '' : aboutBlock(book.about);
 
   return `<li class="book${compact ? ' compact' : ''}">
     ${cover}
@@ -78,6 +71,17 @@ export function bookItem(book, { compact = false, withShelf = true } = {}) {
     ${tags.length ? `<p class="book-tags">${tags.join('')}</p>` : ''}
     ${about}
   </li>`;
+}
+
+// A few lines from a book's Wikipedia article, folded under «نبذة», quoted under its licence.
+export function aboutBlock(about) {
+  if (!about) return '';
+  return `<details class="about"><summary>${esc(t('about'))}</summary>
+    <p lang="${esc(about.lang)}" dir="auto">${esc(about.text)}</p>
+    <p class="about-credit">${t('aboutCredit', `<a href="${esc(about.url)}" target="_blank" rel="noopener noreferrer"
+      lang="${esc(about.lang)}" dir="auto">${esc(about.title)}</a>`)}
+      · <a href="${esc(t('licenseUrl'))}" target="_blank" rel="noopener noreferrer" lang="en">CC BY-SA 4.0</a></p>
+  </details>`;
 }
 
 // One of six cover colours, the same for every book in a category.

@@ -16,3 +16,6 @@ __pycache__/
 # only" and "do not redistribute"; they are ~15 GB. Never commit them.
 goodreads/
 goodreads2/
+
+# aseeralkotb API scrape Nasser supplied (15 Dec 2026): local lookups only, never committed
+aseeralkotb*.json

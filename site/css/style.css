@@ -596,3 +596,14 @@ select { padding: 0.4rem 0.6rem; inline-size: 100%; }
   .bar { background: CanvasText; }
   .shelf-cell[aria-pressed='true'] { outline-color: Highlight; }
 }
+
+/* Wishlist: place in the buying order, score, and why it was recommended. */
+.order { color: var(--muted); font-weight: 500; font-size: 0.9rem; margin-inline-end: 0.2rem; }
+.score { font-size: 0.8rem; line-height: 1.5; border-radius: 999px; padding: 0.1rem 0.6rem; white-space: nowrap;
+  border: 1px solid var(--accent); color: var(--accent); font-weight: 600; }
+.book-tags .rating { font-size: 0.85rem; align-self: center; }
+.why ul { margin: 0.4rem 0 0; padding-inline-start: 1.1rem; font-size: 0.875rem; line-height: 1.7; }
+.criteria { margin-block: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.6rem 0.9rem; background: var(--surface); }
+.criteria summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.criteria p { margin-block: 0.5rem 0; font-size: 0.9rem; line-height: 1.75; }
