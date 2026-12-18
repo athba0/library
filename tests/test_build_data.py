@@ -351,7 +351,7 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(split, {bd.lookup_key("الجريمة والعقاب", "دوستويفسكي")})
 
         cover = "https://www.neelwafurat.com/images/lb/9.jpg"
-        listing = {"id": "lbb9-9", "edition": True, "isbn": "9789774212684", "pages": 886,
+        listing = {"id": "lbb9-9", "edition": True, "isbn": "9789774212680", "pages": 886,
                    "price": 69.62, "currency": "QAR", "cover": cover}
         enrichment = {
             "neelwafurat": {bd.edition_key(b.title, b.author, b.publisher): listing for b in crime + mishima},
@@ -362,7 +362,7 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(details, {"cover": cover, "store": bd.NWF_ITEM + "lbb9-9", "rating": 4.2, "ratings": 9})
         # A volume of a series with its own title is its own book.
         details = bd.extra_details(mishima[0], enrichment, config, split)
-        self.assertEqual((details["isbn"], details["pages"], details["price"]), ("9789774212684", 886, 69.62))
+        self.assertEqual((details["isbn"], details["pages"], details["price"]), ("9789774212680", 886, 69.62))
 
     def test_read_column_is_optional_and_published_only_when_turned_on(self):
         books, _, _ = self.build()  # no Read column at all
@@ -470,3 +470,15 @@ class SheetIsbnTest(unittest.TestCase):
         enrichment = {"aseeralkotb": {key: {"isbn": "9789953688978", "pages": 405}}}
         details = bd.extra_details(book, enrichment, dict(bd.DEFAULT_CONFIG))
         self.assertEqual((details["isbn"], details["pages"]), ("9789933583484", 405))
+
+
+class InvalidIsbnTest(unittest.TestCase):
+    def test_invalid_looked_up_isbns_are_dropped(self):
+        self.assertFalse(bd.valid_isbn("6281072097868"))  # a shop barcode, not an ISBN
+        self.assertFalse(bd.valid_isbn("978995368848"))   # 12 digits
+        book = bd.Book(2, "الموريسكي", "حسن أوريد", "", "المركز الثقافي العربي", "رواية", "1-1", "")
+        key = bd.edition_key(book.title, book.author, book.publisher)
+        enrichment = {"neelwafurat": {key: {"edition": True, "isbn": "978995368848"}},
+                      "aseeralkotb": {key: {"isbn": "9789953688848"}}}
+        self.assertEqual(bd.extra_details(book, enrichment, dict(bd.DEFAULT_CONFIG))["isbn"], "9789953688848")
+        self.assertTrue(bd.audit({"books": [{"id": "x", "title": "t", "isbn": "6281072097868"}]}, {"items": []}, {}))

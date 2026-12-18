@@ -188,8 +188,10 @@ def get_sheet(wb, name: str):
 
 
 def valid_isbn(isbn: str) -> bool:
-    """The check digit adds up."""
-    if len(isbn) == 13 and isbn.isdigit():
+    """A real ISBN: 10 or 13 characters whose check digit adds up. A 13-digit one starts
+    978 or 979 (other 13-digit numbers, such as 628… or 622…, are shop barcodes)."""
+    isbn = str(isbn)
+    if len(isbn) == 13 and isbn.isdigit() and isbn.startswith(("978", "979")):
         return sum(int(d) * (1 if i % 2 == 0 else 3) for i, d in enumerate(isbn)) % 10 == 0
     if len(isbn) == 10 and isbn[:9].isdigit() and (isbn[9].isdigit() or isbn[9] in "Xx"):
         total = sum((10 - i) * int(d) for i, d in enumerate(isbn[:9])) + (10 if isbn[9] in "Xx" else int(isbn[9]))
@@ -444,9 +446,11 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
         own = {}
         asr = {k: v for k, v in asr.items() if k == "cover"}
     out = {}
-    isbn = book.isbn or edition.get("isbn") or own.get("isbn") or asr.get("isbn")
+    # Stores and dumps carry made-up numbers and barcodes, so a looked-up ISBN must be valid.
+    looked_up = [str(c.get("isbn")).replace("-", "").strip().upper() for c in (edition, own, asr) if c.get("isbn")]
+    isbn = book.isbn or next((i for i in looked_up if valid_isbn(i)), "")
     if isbn:
-        out["isbn"] = str(isbn)
+        out["isbn"] = isbn
     pages = edition.get("pages") or asr.get("pages") or ol.get("pages")
     if pages:
         out["pages"] = int(pages)
@@ -713,6 +717,8 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
             problems.append(f"Book {record.get('title')!r} links to an unexpected store page: {record['store']}")
         if "price" in record and not config["showRetailPrices"]:
             problems.append("Retail prices are published although showRetailPrices is false")
+        if "isbn" in record and not valid_isbn(record["isbn"]):
+            problems.append(f"Book {record.get('title')!r} has an invalid ISBN: {record['isbn']}")
         if "price" in record and "currency" not in record:
             problems.append(f"Book {record.get('title')!r} has a price with no currency")
         if "read" in record and not config["showReadStatus"]:

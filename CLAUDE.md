@@ -40,7 +40,7 @@ Row 1 is the header. Data starts at row 2, one book (one physical volume) per ro
 | G | Notes | Free text. Starts with `⚠ Duplicate…` / `⚠ Check…` for flags. Some notes are translator credits (`ترجمة …`) or remarks such as "From 2024 عصير الكتب order". |
 | H | Search key | Hidden spill formula. **Ignore it** and recompute it in the build script (see Search). |
 | I | Read | Checkbox, added 13 Dec 2026. Ticked = Nasser has read it. Optional in the build: an export without it still works. |
-| J | ISBN | Added 18 Dec 2026 for ISBNs Nasser types in himself (first: row 7, «ألف عالم وعالم»). Optional in the build. The Sheet stores an all-digit ISBN as a number; `sheet_isbn()` turns it back into text and restores an ISBN-10's leading zero. One with a wrong check digit is a warning and is left out. A Sheet ISBN wins over every looked-up ISBN, and `scripts/aseeralkotb.py` matches it directly (cover, page count) even without a publisher. |
+| J | ISBN | Added 18 Dec 2026 for ISBNs Nasser types in himself (first: row 7, «ألف عالم وعالم»). Optional in the build. The Sheet stores an all-digit ISBN as a number; `sheet_isbn()` turns it back into text and restores an ISBN-10's leading zero. One with a wrong check digit is a warning and is left out. A Sheet ISBN wins over every looked-up ISBN, and `scripts/aseeralkotb.py` matches it directly (cover, page count) even without a publisher. On 18 Dec 2026 364 ISBNs were written here from the audit reports (see «Title and author over edition»). |
 
 ### Shelf system
 
@@ -259,6 +259,22 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   adapter first), then Nasser's copy of aseeralkotb's data (below). A book with no
   publisher in the Sheet cannot get a looked-up ISBN (475 rows had none on 15 Dec 2026),
   but Nasser can type one into the Catalogue's ISBN column (J), which wins over all of these.
+- Title and author over edition (decided 18 Dec 2026). Another session's audit gave two
+  reports (`isbn_verify_all` and `missing_info`, 18 Dec 2026). Nasser then chose to fill
+  every suggested publisher and said the book's title and author matter more to him than
+  the exact edition. So 409 rows with no publisher got the publisher of the matching
+  listing. The order of preference: another row of the same work, then the store and the
+  aseeralkotb dump when they agree, then the listing the ISBN came from, then the store
+  alone, then the dump. A publisher the catalogue already uses for the same author wins,
+  and names are written in the catalogue's own spelling. Each such row's Notes end
+  `⚠ Check publisher`. Column J got that listing's ISBN (339 rows), plus 25 checked
+  same-publisher ISBNs, but never for a multi-volume work or a listing of one part or a
+  set. Rows whose publisher differs from the store's edition were left alone. Nine
+  missing authors were filled where the store or Open Library named one that Claude could
+  confirm.
+- Every looked-up ISBN must pass `valid_isbn()`: the check digit adds up, and a 13-digit
+  one starts 978 or 979 (the stores list shop barcodes such as 628… and 622… as ISBNs).
+  An invalid one is skipped for the next source, and the audit rejects any invalid ISBN.
 - `scripts/enrich.py wikipedia` finds each work on Wikidata (label search, then
   Wikipedia's full-text search), keeps an item only if it has an author (P50) who
   passes `author_matches()`, a title that passes `title_matches()`, is not a film,
