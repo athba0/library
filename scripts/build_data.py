@@ -39,6 +39,7 @@ CATALOGUE_HEADERS = ("Title", "Author", "Vol.", "Publisher", "Category", "Shelf"
 # Column H ("Search key") is a spill formula in the Sheet. It is ignored and recomputed here.
 # Column I ("Read") is a checkbox Nasser ticks for books he has read. It is optional.
 READ_HEADER = "Read"
+ISBN_HEADER = "ISBN"  # Catalogue column J, added 18 Dec 2026: an ISBN Nasser typed in himself
 
 WISHLIST_SHEET = "Wishlist"
 WISHLIST_HEADER_ROW = 4  # rows 1-3 hold summary cells and a note
@@ -129,6 +130,7 @@ class Book:
     shelf: str
     notes: str
     read: bool = False
+    isbn: str = ""  # from the Sheet's ISBN column; wins over every looked-up ISBN
 
 
 @dataclass
@@ -185,11 +187,36 @@ def get_sheet(wb, name: str):
     return wb[name]
 
 
+def valid_isbn(isbn: str) -> bool:
+    """The check digit adds up."""
+    if len(isbn) == 13 and isbn.isdigit():
+        return sum(int(d) * (1 if i % 2 == 0 else 3) for i, d in enumerate(isbn)) % 10 == 0
+    if len(isbn) == 10 and isbn[:9].isdigit() and (isbn[9].isdigit() or isbn[9] in "Xx"):
+        total = sum((10 - i) * int(d) for i, d in enumerate(isbn[:9])) + (10 if isbn[9] in "Xx" else int(isbn[9]))
+        return total % 11 == 0
+    return False
+
+
+def sheet_isbn(value, where: str, report: Report) -> str:
+    """An ISBN typed into the Sheet. The Sheet stores one that is all digits as a
+    number, which loses an ISBN-10's leading zero; that is put back."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        text = str(int(value))
+        text = text.zfill(10) if len(text) < 10 else text
+    else:
+        text = re.sub(r"[\s-]", "", str(value)).upper()
+    if not valid_isbn(text):
+        report.warnings.append(f"{where}: {value!r} is not a valid ISBN (its check digit is wrong), so it is left out.")
+        return ""
+    return text
+
+
 def read_catalogue(wb, report: Report) -> list[Book]:
     rows = get_sheet(wb, CATALOGUE_SHEET).iter_rows(values_only=True)
     header = tuple(next(rows, ())) + (None,) * 9
     check_headers(CATALOGUE_SHEET, 1, header, CATALOGUE_HEADERS, report)
     read_column = header.index(READ_HEADER) if READ_HEADER in header else None
+    isbn_column = header.index(ISBN_HEADER) if ISBN_HEADER in header else None
     books = []
     for rownum, row in enumerate(rows, start=2):
         row = tuple(row) + (None,) * 9
@@ -200,6 +227,8 @@ def read_catalogue(wb, report: Report) -> list[Book]:
         book = Book(rownum, *cells)
         if read_column is not None:
             book.read = row[read_column] is True or str(row[read_column]).strip().upper() == "TRUE"
+        if isbn_column is not None and row[isbn_column] not in (None, ""):
+            book.isbn = sheet_isbn(row[isbn_column], f"{where}, column {column_letter(isbn_column)}", report)
         if not book.title:
             report.errors.append(f"{where}: the title is blank.")
         if book.shelf not in (OFF_SHELF, UNCONFIRMED):
@@ -415,7 +444,7 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
         own = {}
         asr = {k: v for k, v in asr.items() if k == "cover"}
     out = {}
-    isbn = edition.get("isbn") or own.get("isbn") or asr.get("isbn")
+    isbn = book.isbn or edition.get("isbn") or own.get("isbn") or asr.get("isbn")
     if isbn:
         out["isbn"] = str(isbn)
     pages = edition.get("pages") or asr.get("pages") or ol.get("pages")

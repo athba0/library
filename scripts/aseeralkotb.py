@@ -82,14 +82,7 @@ LATIN = re.compile("[A-Za-z]")
 ENGLISH_ISBN = ("9780", "9781", "979")
 
 
-def valid_isbn(isbn: str) -> bool:
-    """The check digit adds up (many listings carry made-up numbers)."""
-    if len(isbn) == 13 and isbn.isdigit():
-        return sum(int(d) * (1 if i % 2 == 0 else 3) for i, d in enumerate(isbn)) % 10 == 0
-    if len(isbn) == 10 and isbn[:9].isdigit() and (isbn[9].isdigit() or isbn[9] in "Xx"):
-        total = sum((10 - i) * int(d) for i, d in enumerate(isbn[:9])) + (10 if isbn[9] in "Xx" else int(isbn[9]))
-        return total % 11 == 0
-    return False
+valid_isbn = bd.valid_isbn
 
 
 def is_set(ours: str, theirs: str) -> bool:
@@ -144,15 +137,20 @@ def main(argv=None) -> int:
     rows, wishes = books_to_match(args.xlsx)
     enrichment = bd.read_enrichment()
     cache, prices, fetched = {}, {}, 0
-    for title, author, publisher in [(b.title, b.author, b.publisher) for b in rows] + \
-                                    [(w.title, w.author, w.publisher) for w in wishes]:
-        if not publisher:
-            continue
+    by_isbn = defaultdict(list)
+    for r in recs:
+        if r.get("isbn"):
+            by_isbn[str(r["isbn"]).strip()].append(r)
+    for title, author, publisher, isbn in [(b.title, b.author, b.publisher, b.isbn) for b in rows] + \
+                                          [(w.title, w.author, w.publisher, "") for w in wishes]:
         key = bd.edition_key(title, author, publisher)
         if key in cache:
             continue
-        same = [r for r in by_title.get(title_key(title), [])
-                if any(p and bd.same_publisher(publisher, p) for p in r["publishers"])]
+        # An ISBN Nasser typed into the Sheet names the edition outright.
+        same = by_isbn.get(isbn, []) if isbn else []
+        if not same and publisher:
+            same = [r for r in by_title.get(title_key(title), [])
+                    if any(p and bd.same_publisher(publisher, p) for p in r["publishers"])]
         if not same:
             continue
         r = best(same)

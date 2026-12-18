@@ -453,3 +453,20 @@ class AseeralkotbTest(unittest.TestCase):
         self.assertTrue(asr.is_set("وحي القلم", "وحي القلم ( 3 أجزاء)"))
         self.assertFalse(asr.is_set("وحي القلم", "وحي القلم"))
         self.assertFalse(asr.is_set("آنا كارنينا (جزءان)", "آنا كارنينا (جزءان)"))
+
+
+class SheetIsbnTest(unittest.TestCase):
+    def test_sheet_isbn_is_checked_and_wins(self):
+        report = bd.Report()
+        self.assertEqual(bd.sheet_isbn(9789933583484.0, "row 7", report), "9789933583484")
+        self.assertEqual(bd.sheet_isbn("978-9933-58348-4", "row 7", report), "9789933583484")
+        self.assertEqual(bd.sheet_isbn(306406152, "row 8", report), "0306406152")  # leading zero put back
+        self.assertEqual(report.warnings, [])
+        self.assertEqual(bd.sheet_isbn(9789933583485, "row 9", report), "")
+        self.assertEqual(len(report.warnings), 1)
+        book = bd.Book(7, "ألف عالم وعالم", "يوهان كريستوف بُرغل", "", "دار الوراق", "أدب", "2-1", "",
+                       isbn="9789933583484")
+        key = bd.edition_key(book.title, book.author, book.publisher)
+        enrichment = {"aseeralkotb": {key: {"isbn": "9789953688978", "pages": 405}}}
+        details = bd.extra_details(book, enrichment, dict(bd.DEFAULT_CONFIG))
+        self.assertEqual((details["isbn"], details["pages"]), ("9789933583484", 405))

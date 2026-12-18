@@ -40,6 +40,7 @@ Row 1 is the header. Data starts at row 2, one book (one physical volume) per ro
 | G | Notes | Free text. Starts with `⚠ Duplicate…` / `⚠ Check…` for flags. Some notes are translator credits (`ترجمة …`) or remarks such as "From 2024 عصير الكتب order". |
 | H | Search key | Hidden spill formula. **Ignore it** and recompute it in the build script (see Search). |
 | I | Read | Checkbox, added 13 Dec 2026. Ticked = Nasser has read it. Optional in the build: an export without it still works. |
+| J | ISBN | Added 18 Dec 2026 for ISBNs Nasser types in himself (first: row 7, «ألف عالم وعالم»). Optional in the build. The Sheet stores an all-digit ISBN as a number; `sheet_isbn()` turns it back into text and restores an ISBN-10's leading zero. One with a wrong check digit is a warning and is left out. A Sheet ISBN wins over every looked-up ISBN, and `scripts/aseeralkotb.py` matches it directly (cover, page count) even without a publisher. |
 
 ### Shelf system
 
@@ -255,8 +256,9 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   page for the same edition, then `scripts/enrich.py oleditions`, which asks Open
   Library for an edition of the same work under the same publisher (`same_publisher`)
   whose own title matches and whose first author is ours (adaptations list the
-  adapter first). A book with no publisher in the Sheet cannot get an ISBN: 475 rows
-  had none on 15 Dec 2026.
+  adapter first), then Nasser's copy of aseeralkotb's data (below). A book with no
+  publisher in the Sheet cannot get a looked-up ISBN (475 rows had none on 15 Dec 2026),
+  but Nasser can type one into the Catalogue's ISBN column (J), which wins over all of these.
 - `scripts/enrich.py wikipedia` finds each work on Wikidata (label search, then
   Wikipedia's full-text search), keeps an item only if it has an author (P50) who
   passes `author_matches()`, a title that passes `title_matches()`, is not a film,
