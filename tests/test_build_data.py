@@ -199,7 +199,11 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(len(problems), 4, problems)  # cover host, price switched off, no currency, read
         books["books"][0].update(cover=bd.OL_COVER.format(7), currency="QAR", store="https://evil.example/x")
         self.assertEqual(len(bd.audit(books, {"items": []}, {"showRetailPrices": True, "showReadStatus": True})), 1)
+        # the store's book page fails without the section parameter
         books["books"][0].update(store=bd.NWF_ITEM + "lbb1-2", cover="https://www.neelwafurat.com/images/lb/1.jpg")
+        self.assertEqual(len(bd.audit(books, {"items": []}, {"showRetailPrices": True, "showReadStatus": True})), 1)
+        self.assertEqual(bd.nwf_link("lbb1-2"), "https://www.neelwafurat.com/itempage.aspx?id=lbb1-2&search=books")
+        books["books"][0].update(store=bd.nwf_link("lbb1-2"))
         self.assertEqual(bd.audit(books, {"items": []}, {"showRetailPrices": True, "showReadStatus": True}), [])
 
     def test_wikipedia_excerpt_follows_the_work(self):
@@ -257,9 +261,9 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(second["publisher"], "دار التنوير")
         self.assertEqual((second["isbn"], second["pages"], second["price"], second["currency"]),
                          ("9789776483835", 216, 24.75, "QAR"))
-        self.assertEqual(second["store"], bd.NWF_ITEM + "lbb1-2")
+        self.assertEqual(second["store"], bd.nwf_link("lbb1-2"))
         # Another publisher's edition: a link and a cover, but no ISBN, pages or price.
-        self.assertEqual(first["store"], bd.NWF_ITEM + "egb3-4")
+        self.assertEqual(first["store"], bd.nwf_link("egb3-4"))
         self.assertEqual(first["cover"], "https://www.neelwafurat.com/images/eg/3.jpg")
         self.assertFalse({"isbn", "pages", "price"} & set(first))
         books, _, _ = self.build(enrichment=enrichment)
@@ -288,7 +292,7 @@ class BuildTest(unittest.TestCase):
         plague_item, perfume_item = doc["items"]
         self.assertEqual(plague_item["publisher"], "دار الآداب")
         self.assertEqual(plague_item["storePrice"], {"amount": 40.0, "currency": "QAR", "checked": "2026-12-15"})
-        self.assertEqual(plague_item["store"], bd.NWF_ITEM + "lbb1-2")
+        self.assertEqual(plague_item["store"], bd.nwf_link("lbb1-2"))
         # Another edition: a link and a cover, but not its price.
         self.assertEqual(perfume_item["cover"], "https://www.neelwafurat.com/images/eg/3.jpg")
         self.assertNotIn("storePrice", perfume_item)
@@ -317,13 +321,13 @@ class BuildTest(unittest.TestCase):
         _, doc, _ = self.build(wishlist=wishlist, enrichment=enrichment, config={"showWishlistPrices": True})
         pedro, habits, fardaqan, wahy = doc["items"]
         self.assertEqual(pedro["availability"], {"status": "soldOut", "checked": "2026-12-19"})
-        self.assertEqual(pedro["store"], bd.NWF_ITEM + "lbb1-1")
+        self.assertEqual(pedro["store"], bd.nwf_link("lbb1-1"))
         # The wished edition is sold out, another is in stock: link to it, without its price or a tag.
-        self.assertEqual(habits["store"], bd.NWF_ITEM + "lbb3-3")
+        self.assertEqual(habits["store"], bd.nwf_link("lbb3-3"))
         self.assertNotIn("availability", habits)
         self.assertNotIn("storePrice", habits)
         self.assertNotIn("availability", fardaqan)  # it can come within 48 hours
-        self.assertEqual(wahy["store"], bd.NWF_ITEM + "lbb5-5")
+        self.assertEqual(wahy["store"], bd.nwf_link("lbb5-5"))
         self.assertEqual([bd.store_status(a) for a in ("", "نافد", "تحت الطبع", "ملغى", "غير متوفر حالياً")],
                          [None, "soldOut", "reprinting", "withdrawn", "soldOut"])
         self.assertFalse(bd.audit({"books": []}, doc, {"showWishlistPrices": True}))
@@ -392,7 +396,7 @@ class BuildTest(unittest.TestCase):
         }
         config = {**bd.DEFAULT_CONFIG, "showRetailPrices": True}
         details = bd.extra_details(crime[0], enrichment, config, split)
-        self.assertEqual(details, {"cover": cover, "store": bd.NWF_ITEM + "lbb9-9", "rating": 4.2, "ratings": 9})
+        self.assertEqual(details, {"cover": cover, "store": bd.nwf_link("lbb9-9"), "rating": 4.2, "ratings": 9})
         # A volume of a series with its own title is its own book.
         details = bd.extra_details(mishima[0], enrichment, config, split)
         self.assertEqual((details["isbn"], details["pages"], details["price"]), ("9789774212680", 886, 69.62))
@@ -522,7 +526,7 @@ class InvalidIsbnTest(unittest.TestCase):
         enrichment = {"neelwafurat": {old_key: {"id": "aeb1-2", "cover": "https://www.neelwafurat.com/images/x.jpg",
                                                 "edition": True, "isbn": "9789953688848", "price": 50, "currency": "QAR"}}}
         out = bd.extra_details(book, enrichment, dict(bd.DEFAULT_CONFIG))
-        self.assertEqual(out["store"], bd.NWF_ITEM + "aeb1-2")
+        self.assertEqual(out["store"], bd.nwf_link("aeb1-2"))
         self.assertEqual(out["cover"], "https://www.neelwafurat.com/images/x.jpg")
         self.assertNotIn("isbn", out)   # never another edition's ISBN or price
         self.assertNotIn("price", out)

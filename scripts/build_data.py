@@ -361,6 +361,14 @@ def short_id(*parts: str) -> str:
 
 OL_COVER = "https://covers.openlibrary.org/b/id/{}-M.jpg"
 NWF_ITEM = "https://www.neelwafurat.com/itempage.aspx?id="
+# The store answers a book page with a server error unless the link names the
+# section it was found in (checked 19 Dec 2026), so every link ends with this.
+NWF_ITEM_END = "&search=books"
+NWF_LINK = re.compile(re.escape(NWF_ITEM) + r"[\w-]+" + re.escape(NWF_ITEM_END) + "$")
+
+
+def nwf_link(item_id: str) -> str:
+    return NWF_ITEM + item_id + NWF_ITEM_END
 # A cover from aseeralkotb is downloaded once into site/covers/ (scripts/aseeralkotb.py)
 # and served from the site, so it is a relative path.
 LOCAL_COVERS = "covers/asr-"
@@ -472,7 +480,7 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
         out["price"] = float(edition["price"])
         out["currency"] = str(edition["currency"])
     if store.get("id"):
-        out["store"] = NWF_ITEM + store["id"]
+        out["store"] = nwf_link(store["id"])
     if ol.get("rating") and (ol.get("ratings") or 0) >= config["minRatings"]:
         out["rating"] = round(float(ol["rating"]), 2)
         out["ratings"] = int(ol["ratings"])
@@ -517,10 +525,10 @@ def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
     status = store_status(entry.get("availability", ""))
     elsewhere = entry.get("inStockElsewhere") or {}
     if status and elsewhere.get("id"):
-        out["store"] = NWF_ITEM + elsewhere["id"]
+        out["store"] = nwf_link(elsewhere["id"])
         return out  # another edition: no price, no tag
     if entry.get("id"):
-        out["store"] = NWF_ITEM + entry["id"]
+        out["store"] = nwf_link(entry["id"])
     if status and entry.get("id"):
         out["availability"] = {"status": status, **({"checked": entry["checked"]} if entry.get("checked") else {})}
     if (config["showWishlistPrices"] and entry.get("edition") and entry.get("price")
@@ -749,7 +757,7 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
             problems.append("Shelf codes are published although showShelves is false")
         if "cover" in record and not record["cover"].startswith(COVER_HOSTS):
             problems.append(f"Book {record.get('title')!r} has a cover from an unexpected place: {record['cover']}")
-        if "store" in record and not record["store"].startswith(NWF_ITEM):
+        if "store" in record and not NWF_LINK.match(record["store"]):
             problems.append(f"Book {record.get('title')!r} links to an unexpected store page: {record['store']}")
         if "price" in record and not config["showRetailPrices"]:
             problems.append("Retail prices are published although showRetailPrices is false")
@@ -775,7 +783,7 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
             problems.append("Wishlist prices are published although showWishlistPrices is false")
         if "cover" in item and not item["cover"].startswith(COVER_HOSTS):
             problems.append(f"Wishlist item {item.get('title')!r} has a cover from an unexpected place: {item['cover']}")
-        if "store" in item and not item["store"].startswith(NWF_ITEM):
+        if "store" in item and not NWF_LINK.match(item["store"]):
             problems.append(f"Wishlist item {item.get('title')!r} links to an unexpected store page: {item['store']}")
         about = item.get("about")
         if about is not None and (not isinstance(about, dict) or set(about) - ABOUT_FIELDS

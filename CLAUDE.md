@@ -253,6 +253,10 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   none) are used. The store shows prices in the visitor's currency (QAR from Qatar).
   It has no robots.txt and its policy page says nothing about automated access
   (checked 13 Dec 2026).
+- A book's page opens only with `&search=books` after its id: without it the store
+  answers with a server error (found 19 Dec 2026, when Nasser said the links did not
+  open). `nwf_link()` builds every link that way, the audit rejects one without it,
+  and the Sheet's Wishlist column J uses the same form.
 - Search results cut author names short («غازي بن عبد الرحم...»), often before the
   surname. When a result's title matches but its shortened author does not, the
   book's page is read for the full name (at most three pages per search).
