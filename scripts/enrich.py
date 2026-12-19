@@ -502,6 +502,14 @@ _CARD_TITLE = re.compile(r"class='book-main'[^>]*>\s*<b[^>]*>\s*<a[^>]*>(.*?)</a
 _CARD_LOCATE = re.compile(r"<div class='author-locate'>(.*?)</div>", re.S)
 _CARD_PRICE = re.compile(r"class='ourprice'[^>]*>\s*([\d.,]+)\s*([A-Z]{3})")
 _CARD_COVER = re.compile(r"<img src='(https://www\.neelwafurat\.com/images/[^']+)'")
+_CARD_AVAIL = re.compile(r"<div class='row bavail'>(.*?)</div>", re.S)  # empty while in stock
+
+
+def nwf_in_stock(availability: str) -> bool:
+    """A result card's availability line is empty while the book is in stock. It reads
+    «يتوفر في 48 ساعة» when the store can get it within two days, and «نافد» (sold out)
+    when it cannot; the store then offers to try to find a copy."""
+    return not availability or bool(re.search("متوفر|يتوفر", availability) and not re.search("غير|نافد", availability))
 
 
 def text_of(fragment: str) -> str:
@@ -516,7 +524,7 @@ def nwf_cards(page: str) -> list[dict]:
         if not (found_id and title and locate):
             continue
         parts = [part.strip() for part in text_of(locate.group(1)).split("|")] + ["", ""]
-        price, cover = _CARD_PRICE.search(chunk), _CARD_COVER.search(chunk)
+        price, cover, avail = _CARD_PRICE.search(chunk), _CARD_COVER.search(chunk), _CARD_AVAIL.search(chunk)
         cards.append({
             "id": found_id.group(1),
             "title": text_of(title.group(1)),
@@ -526,11 +534,15 @@ def nwf_cards(page: str) -> list[dict]:
             "price": float(price.group(1).replace(",", "")) if price else None,
             "currency": price.group(2) if price else None,
             "cover": cover.group(1) if cover and not re.search(r"nopic|no_?(?:image|cover)", cover.group(1), re.I) else None,
+            "availability": re.sub(r"^توفر الكتاب\s*:\s*", "", text_of(avail.group(1)).replace("ـ", "")) if avail else "",
         })
     return cards
 
 
 _ITEM_PAGES: dict[str, str] = {}
+# The cache as it was before this run, so a refresh need not read a book page again
+# for details it already has (see neelwafurat_lookup).
+_PREVIOUS: dict[str, dict] = {}
 
 
 def nwf_page(item_id: str) -> str:
@@ -632,19 +644,34 @@ def neelwafurat_lookup(book: bd.Book) -> dict:
         # names, so ask once more for this book's own publisher.
         time.sleep(NWF_PAUSE)
         same = [c for c in search(f"{queries[0]} {publisher}") if bd.same_publisher(book.publisher, c["publisher"])]
+    # The same edition first; among its listings, one in stock.
     if same:
-        chosen = sorted(same, key=lambda c: (c["price"] is None, c["cover"] is None))[0]
+        chosen = sorted(same, key=lambda c: (not nwf_in_stock(c["availability"]), c["price"] is None,
+                                             c["cover"] is None))[0]
     else:
-        chosen = sorted(cards, key=lambda c: c["cover"] is None)[0]
+        chosen = sorted(cards, key=lambda c: (not nwf_in_stock(c["availability"]), c["cover"] is None))[0]
     match = {**chosen, "edition": bool(same)}
+    if not nwf_in_stock(chosen["availability"]):
+        # Title and author matter more to Nasser than the edition (18 Dec 2026), so note
+        # an edition of the same book that can be bought now.
+        listed = {c["id"]: c for c in cards + same}
+        stocked = sorted((c for c in listed.values() if nwf_in_stock(c["availability"]) and c["price"]),
+                         key=lambda c: c["price"])
+        if stocked:
+            match["inStockElsewhere"] = {k: stocked[0][k] for k in ("id", "title", "publisher", "price", "currency")}
     if not chosen["cover"]:
         # Another edition's cover is better than none; build_data.py uses it last.
         other = next((c["cover"] for c in same + cards if c["cover"]), None)
         if other:
             match["otherCover"] = other
     if same:
-        time.sleep(NWF_PAUSE)
-        match.update(nwf_item(chosen["id"]))
+        old = (_PREVIOUS.get(bd.edition_key(book.title, book.author, book.publisher)) or {}).get("match") or {}
+        kept = {k: old[k] for k in ("fullTitle", "isbn", "pages") if k in old}
+        if old.get("id") == chosen["id"] and kept:
+            match.update(kept)
+        else:
+            time.sleep(NWF_PAUSE)
+            match.update(nwf_item(chosen["id"]))
     return {"match": match}
 
 
@@ -743,6 +770,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.wishlist:
         books = wishlist_books(args.xlsx, key)
     cache = read_cache(args.source)
+    _PREVIOUS.clear()
+    _PREVIOUS.update(cache)
     # Matching rules get stricter over time. A cached match that fails them now is
     # dropped, so the book is looked up again below.
     stale = [k for k, v in cache.items() if v.get("match") and not still_matches(v, v["match"])]

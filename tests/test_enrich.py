@@ -206,5 +206,27 @@ class StoreCardTest(unittest.TestCase):
                          "روميو وجولييت")
 
 
+    def test_availability_and_an_in_stock_edition(self):
+        def card(item, publisher, price, sold_out=False):
+            avail = ("<div class='row bavail'><b>توفر الكتاب: </b><span style='color:red'>نافـد</span></div>"
+                     if sold_out else "<div class='row bavail'></div>")
+            return (f"<div class='book-card'><a href='itempage.aspx?id={item}&search=books'></a>"
+                    f"<div class='book-main'><b><a href='x'>الأيام</a></b><div class='author-locate'>"
+                    f"<span>لـ طه حسين</span> | {publisher} |ورقي غلاف عادي</div>{avail}</div>"
+                    f"<b class='ourprice' style=''>{price} QAR </b><span class='marketprice'>99.00 QAR </span></div>")
+        page = card("a1", "دار موكابوك", "40.04", sold_out=True) + card("a2", "الكرمة", "29.12") + card("a3", "دار المعرفة", "45.50")
+        cards = enrich.nwf_cards(page)
+        self.assertEqual([c["availability"] for c in cards], ["نافد", "", ""])
+        self.assertEqual([enrich.nwf_in_stock(c["availability"]) for c in cards], [False, True, True])
+        self.assertTrue(enrich.nwf_in_stock("يتوفر في 48 ساعة"))
+        self.assertFalse(enrich.nwf_in_stock("غير متوفر حالياً"))
+        book = bd.Book(0, "الأيام", "طه حسين", "", "دار موكابوك", "", "", "")
+        with mock.patch.object(enrich, "get_text", return_value=page), mock.patch.object(enrich, "time"), \
+                mock.patch.object(enrich, "nwf_item", return_value={"isbn": "9789771234567"}):
+            match = enrich.neelwafurat_lookup(book)["match"]
+        self.assertEqual((match["id"], match["edition"], match["availability"]), ("a1", True, "نافد"))
+        self.assertEqual(match["inStockElsewhere"]["id"], "a2")  # the cheapest edition in stock
+
+
 if __name__ == "__main__":
     unittest.main()
