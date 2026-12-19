@@ -98,7 +98,9 @@ def best(records: list[dict]) -> dict:
 
 def has_cover(key: str, work: str, enrichment: dict) -> bool:
     """Whether another source already gives this book a cover (otherCover does not count)."""
-    nwf = enrichment.get("neelwafurat", {}).get(key) or {}
+    # A key with no store entry falls back to the work match found without a publisher,
+    # as build_data.extra_details does.
+    nwf = enrichment.get("neelwafurat", {}).get(key) or enrichment.get("neelwafurat", {}).get(work + "|") or {}
     own = enrichment.get("oleditions", {}).get(key) or {}
     ol = enrichment.get("openlibrary", {}).get(work) or {}
     return bool(nwf.get("cover") or own.get("cover") or ol.get("cover"))

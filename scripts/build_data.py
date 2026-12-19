@@ -432,7 +432,13 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
     """
     work = lookup_key(book.title, book.author)
     ol = enrichment.get("openlibrary", {}).get(work) or {}
-    store = enrichment.get("neelwafurat", {}).get(edition_key(book.title, book.author, book.publisher)) or {}
+    nwf = enrichment.get("neelwafurat", {})
+    store = nwf.get(edition_key(book.title, book.author, book.publisher)) or {}
+    if not store and book.publisher:
+        # A publisher added to the Sheet later changes the book's key. Until its edition is
+        # looked up, the work match found without a publisher still gives the link and cover.
+        store = {k: v for k, v in (nwf.get(edition_key(book.title, book.author, "")) or {}).items()
+                 if k in ("id", "cover", "otherCover")}
     edition = store if store.get("edition") else {}
     if work in split:
         ol = {k: v for k, v in ol.items() if k != "pages"}

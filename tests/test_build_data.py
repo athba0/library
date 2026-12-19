@@ -482,3 +482,14 @@ class InvalidIsbnTest(unittest.TestCase):
                       "aseeralkotb": {key: {"isbn": "9789953688848"}}}
         self.assertEqual(bd.extra_details(book, enrichment, dict(bd.DEFAULT_CONFIG))["isbn"], "9789953688848")
         self.assertTrue(bd.audit({"books": [{"id": "x", "title": "t", "isbn": "6281072097868"}]}, {"items": []}, {}))
+
+    def test_added_publisher_keeps_the_earlier_work_match(self):
+        book = bd.Book(2, "الموريسكي", "حسن أوريد", "", "المركز الثقافي العربي", "رواية", "1-1", "")
+        old_key = bd.edition_key(book.title, book.author, "")
+        enrichment = {"neelwafurat": {old_key: {"id": "aeb1-2", "cover": "https://www.neelwafurat.com/images/x.jpg",
+                                                "edition": True, "isbn": "9789953688848", "price": 50, "currency": "QAR"}}}
+        out = bd.extra_details(book, enrichment, dict(bd.DEFAULT_CONFIG))
+        self.assertEqual(out["store"], bd.NWF_ITEM + "aeb1-2")
+        self.assertEqual(out["cover"], "https://www.neelwafurat.com/images/x.jpg")
+        self.assertNotIn("isbn", out)   # never another edition's ISBN or price
+        self.assertNotIn("price", out)

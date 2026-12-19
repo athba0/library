@@ -251,6 +251,11 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
 - When the chosen listing has no picture, another matching edition's cover is kept as
   `otherCover` and used last.
 - `--retry` looks up again only the cached books with no match or no cover.
+- A publisher added to the Sheet changes the book's edition key, so it needs a new
+  store lookup. Until then (and if that lookup finds nothing) the build falls back to
+  the entry under the same work with no publisher, and uses only its link and cover,
+  never its ISBN or price. `aseeralkotb.py` counts that cover too, so it does not
+  download one the site will not use.
 - ISBNs are published only for the book's own edition (Nasser chose this, 15 Dec
   2026, over borrowing another edition's ISBN). Sources, in order: Neel wa Furat's
   page for the same edition, then `scripts/enrich.py oleditions`, which asks Open
