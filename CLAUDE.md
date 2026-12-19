@@ -84,6 +84,8 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   wording it does not know is a warning and scores nothing.
 - Columns J–N (added 19 Dec 2026, at Nasser's request) hold each wish on Neel wa Furat:
   `Neel wa Furat` (link), `Store price (QAR)`, `Availability`, `Store edition` and `Checked`.
+  Each link is the words «Open ↗» over the book's page, in the `&search=books` form (rewritten
+  19 Dec 2026: the bare form opens a server error).
   Claude wrote them from the store lookup (`enrich.py neelwafurat --wishlist --refresh`), plus
   39 wishes found by hand under other titles or spellings (the cache cannot keep those:
   its match rules would drop them on the next run). Where the wished edition is sold out,
@@ -303,6 +305,14 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   set. Rows whose publisher differs from the store's edition were left alone. Nine
   missing authors were filled where the store or Open Library named one that Claude could
   confirm.
+- Blank authors (19 Dec 2026): Nasser asked for the rest to be filled. 18 of 44 were, each
+  from a listing with the same title (and publisher, where the row has one) on Neel wa
+  Furat, Open Library or the aseeralkotb dump, in the catalogue's own spelling where the
+  author was already there. Anthologies the store credits to «مجموعة من المؤلفين» read
+  «مجموعة مؤلفين», as one row already did. Three less certain ones carry `⚠ Check author`
+  in Notes. The other 26 stay blank: ألف ليلة وليلة (8 rows, anonymous), books with no
+  personal author (dictionaries, museum and travel guides, course readers, activity books,
+  a store edition that names none) and six that no source lists.
 - Every looked-up ISBN must pass `valid_isbn()`: the check digit adds up, and a 13-digit
   one starts 978 or 979 (the stores list shop barcodes such as 628… and 622… as ISBNs).
   An invalid one is skipped for the next source, and the audit rejects any invalid ISBN.
