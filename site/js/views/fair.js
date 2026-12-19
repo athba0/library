@@ -19,6 +19,15 @@ try {
 } catch {
   // no storage: ticks last until the page is closed
 }
+// Which priorities the route shows (all three unless the visitor narrows it), kept in this browser.
+const SHOWN_KEY = 'library.fair.priorities';
+let shown = new Set(PRIORITIES);
+try {
+  const saved = JSON.parse(localStorage.getItem(SHOWN_KEY) || 'null');
+  if (Array.isArray(saved) && saved.some((p) => PRIORITIES.includes(p))) shown = new Set(saved.filter((p) => PRIORITIES.includes(p)));
+} catch {
+  // keep all three
+}
 let query = '';
 let hall = null;
 let map = null;
@@ -39,12 +48,13 @@ function saveTicks() {
   }
 }
 
-// Stops in route order, each with its stand and the wishes bought there.
-function routeStops() {
+// Stops in route order, each with its stand and the wishes bought there. A stop whose books are
+// all of priorities the visitor has hidden drops out, and the path goes straight to the next.
+function routeStops(all = false) {
   const stops = new Map();
   for (const item of data.wishlist) {
     const f = item.fair;
-    if (!f || !f.stop) continue;
+    if (!f || !f.stop || (!all && !shown.has(item.priority))) continue;
     if (!stops.has(f.stop)) stops.set(f.stop, { n: f.stop, stand: f.stand, hall: f.hall, ask: false, items: [] });
     const stop = stops.get(f.stop);
     stop.items.push(item);
@@ -53,7 +63,16 @@ function routeStops() {
   return [...stops.values()].sort((a, b) => a.n - b.n).map((s) => ({ ...s, items: s.items.sort(byPriority) }));
 }
 
-const absentItems = () => data.wishlist.filter((i) => i.fair?.absent && !i.bought && !i.owned).sort(byPriority);
+const absentItems = () =>
+  data.wishlist.filter((i) => i.fair?.absent && !i.bought && !i.owned && shown.has(i.priority)).sort(byPriority);
+
+function saveShown() {
+  try {
+    localStorage.setItem(SHOWN_KEY, JSON.stringify([...shown]));
+  } catch {
+    // ignore
+  }
+}
 
 const standOf = (code) => map.stands[code] || {};
 const standName = (stop) => standOf(stop.stand).name || stop.stand;
@@ -127,7 +146,7 @@ function mapSvg(h, stops) {
 
 function hallView(h, stops) {
   const items = stops.flatMap((s) => s.items);
-  const counts = PRIORITIES.map((p) => `${t(`fair.pri.${p}`)} ${items.filter((i) => i.priority === p).length}`);
+  const counts = PRIORITIES.filter((p) => shown.has(p)).map((p) => `${t(`fair.pri.${p}`)} ${items.filter((i) => i.priority === p).length}`);
   return `<div class="fair-hall">
     <div class="fair-map">
       <h2>${esc(t('fair.hall', h.hall))}</h2>
@@ -171,7 +190,7 @@ function absentView() {
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name).push(item);
   }
-  const counts = PRIORITIES.map((p) => `${t(`fair.pri.${p}`)} ${items.filter((i) => i.priority === p).length}`);
+  const counts = PRIORITIES.filter((p) => shown.has(p)).map((p) => `${t(`fair.pri.${p}`)} ${items.filter((i) => i.priority === p).length}`);
   return `<h2>${esc(t('fair.absentTitle', items.length))}</h2>
     <p class="muted">${esc(counts.join(' · '))}</p>
     <p class="hint">${esc(t('fair.absentIntro'))}</p>
@@ -187,23 +206,33 @@ function absentView() {
 
 function draw() {
   if (!root || !map) return;
+  const everything = routeStops(true).flatMap((s) => s.items);
+  root.querySelector('.fair-filter').innerHTML = `<span id="fair-pri-label">${esc(t('fair.priority'))}</span>
+    ${PRIORITIES.map((p) => `<button type="button" class="pri-toggle pri-${p}" data-pri="${p}" aria-pressed="${shown.has(p)}">
+      ${esc(t(`fair.pri.${p}`))} <span class="muted">${everything.filter((i) => i.priority === p && !isDone(i)).length}</span></button>`).join('')}`;
   const stops = routeStops();
   const halls = map.halls.filter((h) => stops.some((s) => s.hall === h.hall));
   if (!stops.length) {
+    root.querySelector('.fair-summary').textContent = '';
+    root.querySelector('.fair-tabs').innerHTML = '';
+    root.querySelector('.fair-none').textContent = '';
     root.querySelector('.fair-body').innerHTML = `<p class="status">${esc(t('fair.empty'))}</p>`;
+    root.querySelector('.fair-absent').innerHTML = absentView();
     return;
   }
   if (!halls.some((h) => h.hall === hall)) hall = halls[0].hall;
 
   const all = stops.flatMap((s) => s.items);
-  root.querySelector('.fair-summary').textContent = t('fair.left', all.filter((i) => !isDone(i)).length, all.length);
+  root.querySelector('.fair-summary').textContent =
+    `${t('fair.route', stops.length, halls.length)} ${t('fair.left', all.filter((i) => !isDone(i)).length, all.length)}`;
   root.querySelector('.fair-tabs').innerHTML = halls.map((h) => {
     const items = stops.filter((s) => s.hall === h.hall).flatMap((s) => s.items);
     return `<li><a href="#/fair/${h.hall}" ${h.hall === hall && !query ? 'aria-current="page"' : ''}>${esc(t('fair.hall', h.hall))}
       <span class="muted">${items.filter(isDone).length}/${items.length}</span></a></li>`;
   }).join('');
   const missing = map.halls.filter((h) => !halls.includes(h)).map((h) => t('fair.hall', h.hall));
-  root.querySelector('.fair-none').textContent = missing.length ? t('fair.noneIn', missing.join(t('fair.and'))) : '';
+  root.querySelector('.fair-none').textContent = !missing.length ? ''
+    : t(shown.size === PRIORITIES.length ? 'fair.noneIn' : 'fair.noneInShown', missing.join(t('fair.and')));
 
   const body = root.querySelector('.fair-body');
   if (queryTokens(query).length) {
@@ -239,6 +268,7 @@ export function render(view, param) {
       <input id="fair-q" type="search" autocomplete="off" spellcheck="false" dir="auto"
              placeholder="${esc(t('fair.search'))}" value="${esc(query)}">
     </div>
+    <div class="fair-filter" role="group" aria-labelledby="fair-pri-label"></div>
     <nav aria-label="${esc(t('fair.halls'))}"><ul class="fair-tabs"></ul></nav>
     <p class="hint fair-none"></p>
     <div class="fair-body"><p class="status">${esc(t('loading'))}</p></div>
@@ -270,6 +300,16 @@ export function render(view, param) {
     window.scrollTo(0, scroll);
   });
   view.addEventListener('click', (e) => {
+    const toggle = e.target.closest('.pri-toggle');
+    if (toggle) {
+      const p = toggle.dataset.pri;
+      if (shown.has(p) && shown.size === 1) return; // keep at least one priority
+      if (shown.has(p)) shown.delete(p);
+      else shown.add(p);
+      saveShown();
+      draw();
+      return;
+    }
     const pin = e.target.closest('.fair-pin');
     if (pin) return focusStop(pin.dataset.n, true);
     const zoom = e.target.closest('.fair-zoom');

@@ -38,6 +38,8 @@ to check titles before he buys.
      stand's books. Each book shows its priority, the other edition to buy where the route
      uses one, and its estimate when prices are on. No totals.
    - Tick boxes for what has been bought, kept in the visitor's browser only.
+   - A priority filter (High / Medium / Low, remembered in the browser): hidden books' stops
+     drop out and the path joins the stops that are left.
    - A search box that says which hall and stand has a book, and a list of the books whose
      publishers are not at the fair, with their priority and store link.
 5. **Shelves / الخزائن**

@@ -106,6 +106,14 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   `data/enrichment/fair/make_fair_map.py` (gitignored, needs PyMuPDF and the map PDF). The
   build warns when a stand is not on those maps. New maps from the fair: rerun that folder's
   scripts, then update the Sheet's columns.
+- The Sheet's «Fair picks» sheet (added 19 Dec 2026, Nasser asked for recommendations per
+  exhibiting publisher, with a rating and reasons) lists 99 books that are neither owned nor
+  wished, each at the fair stand of a publisher with an edition. Evidence: the leftovers of the
+  14 Dec research pool and Arabic Booker longlists and shortlists 2009–2022 from Arabic Wikipedia's
+  page for each year; editions from Neel wa Furat and aseeralkotb's data. «Why recommended»
+  uses column I's wording and the rating is `recommend()`'s score, except that the author point
+  needs the same full name. aseeralkotb's ratings were not used: most books with 10 or more
+  readers show exactly 4. The build ignores this sheet. Working files: `data/enrichment/fair/picks/`.
 - Three original rows (105–107) hold a remark about a 2024 order in the Publisher
   column. `NOT_A_PUBLISHER` keeps such remarks off the site and the audit rejects them.
 
