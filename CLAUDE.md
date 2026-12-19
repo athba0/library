@@ -82,6 +82,13 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   15 Dec 2026 from the same sources; 45 of them have none. The build parses it
   (`EVIDENCE_RULES` in `build_data.py`) and publishes it as structured evidence; a
   wording it does not know is a warning and scores nothing.
+- Columns J–N (added 19 Dec 2026, at Nasser's request) hold each wish on Neel wa Furat:
+  `Neel wa Furat` (link), `Store price (QAR)`, `Availability`, `Store edition` and `Checked`.
+  Claude wrote them from the store lookup (`enrich.py neelwafurat --wishlist --refresh`), plus
+  39 wishes found by hand under other titles or spellings (the cache cannot keep those:
+  its match rules would drop them on the next run). Where the wished edition is sold out,
+  they name an edition from another publisher that is in stock (title and author over
+  edition). The build ignores these columns; they are a shopping list, not site data.
 - Three original rows (105–107) hold a remark about a 2024 order in the Publisher
   column. `NOT_A_PUBLISHER` keeps such remarks off the site and the audit rejects them.
 
@@ -251,6 +258,13 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
 - When the chosen listing has no picture, another matching edition's cover is kept as
   `otherCover` and used last.
 - `--retry` looks up again only the cached books with no match or no cover.
+- Availability (19 Dec 2026): a result card's `bavail` line is empty while the book is in
+  stock, reads «يتوفر في 48 ساعة» when the store can get it within two days, and «نافد»
+  when it is sold out (others seen: «تحت الطبع», «ملغى»). `nwf_cards()` keeps it as
+  `availability`. Among same-edition listings the lookup prefers one in stock, and when
+  the chosen listing is not in stock it keeps the cheapest in-stock edition of the same
+  book as `inStockElsewhere`. A refresh reuses a cached listing's ISBN and page count
+  rather than reading its page again. The site does not show availability yet.
 - A publisher added to the Sheet changes the book's edition key, so it needs a new
   store lookup. Until then (and if that lookup finds nothing) the build falls back to
   the entry under the same work with no publisher, and uses only its link and cover,
