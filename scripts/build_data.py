@@ -65,13 +65,24 @@ _TEMPLATE_LEFTOVER = re.compile(r"^\s*(?:قالب|Template):\s*بطاقة كتا
 def clean_excerpt(text: str) -> str:
     return _TEMPLATE_LEFTOVER.sub("", text)
 WISH_FIELDS = {"id", "title", "author", "publisher", "key", "priority", "price", "bought", "owned",
-               "cover", "store", "storePrice", "availability", "order", "score", "points", "evidence", "readers", "about"}
+               "cover", "store", "storePrice", "availability", "order", "score", "points", "evidence", "readers", "about",
+               "fair"}
 EVIDENCE_FIELDS = {"src", "year", "result", "rank"}
 READERS_FIELDS = {"avg", "count"}
 POINTS_FIELDS = {"prizes", "readers", "fit"}
 WHY_HEADER = "Why recommended"  # Wishlist column I: the outside evidence for each row
 STORE_PRICE_FIELDS = {"amount", "currency", "checked"}
 AVAILABILITY_FIELDS = {"status", "checked"}
+# Wishlist columns O and P (added 19 Dec 2026, optional): the wish's stand at the Cairo book fair,
+# «L3 · Hall 3» with «· other edition: …» or «· ask first» where they apply, and its stop on the
+# walking route. site/data/fair.json holds the hall maps and the stands' names.
+FAIR_STAND_HEADER = "Fair stand"
+FAIR_STOP_HEADER = "Fair stop"
+NOT_AT_FAIR = "Not at the fair"
+ALREADY_OWN = "Already own"
+FAIR_STAND_RE = re.compile(r"^([A-Z]\d{1,3}) · Hall ([1-9])(?: · other edition: (.+?))?( · ask first)?$")
+FAIR_CODE = re.compile(r"^[A-Z]\d{1,3}$")
+FAIR_FIELDS = {"stop", "stand", "hall", "edition", "ask", "absent"}
 STORE_STATUSES = {"soldOut", "reprinting", "withdrawn"}  # the site's words for them are in i18n.js
 
 DEFAULT_CONFIG = {
@@ -146,6 +157,7 @@ class Wish:
     sheet_says_owned: bool | None  # None when the export has no cached formula value
     publisher: str = ""
     why: str = ""  # column I, the outside evidence ("; "-separated)
+    fair: dict | None = None  # columns O and P, see read_fair
 
 
 class Report:
@@ -268,9 +280,12 @@ def read_wishlist(wb, report: Report) -> list[Wish]:
     header = tuple(next(rows, ()))
     check_headers(WISHLIST_SHEET, WISHLIST_HEADER_ROW, header, WISHLIST_HEADERS, report)
     has_why = len(header) > 8 and str(header[8] or "").strip() == WHY_HEADER
+    names = [str(h or "").strip() for h in header]
+    stand_col = names.index(FAIR_STAND_HEADER) if FAIR_STAND_HEADER in names else None
+    stop_col = names.index(FAIR_STOP_HEADER) if FAIR_STOP_HEADER in names else None
     wishes = []
     for rownum, row in enumerate(rows, start=WISHLIST_HEADER_ROW + 1):
-        row = tuple(row) + (None,) * 9
+        row = tuple(row) + (None,) * max(9, len(header))
         where = f"{WISHLIST_SHEET} row {rownum}"
         title, author, publisher, priority = (
             cell_text(row[i], f"{where}, column {column_letter(i)}", report) for i in range(4)
@@ -293,8 +308,54 @@ def read_wishlist(wb, report: Report) -> list[Wish]:
             # Three rows carry a remark about a 2024 order in the Publisher column.
             publisher = ""
         why = cell_text(row[8], f"{where}, column I", report) if has_why else ""
-        wishes.append(Wish(rownum, title, author, priority, price, bought, sheet_says, publisher, why))
+        fair = None
+        if stand_col is not None:
+            fair = read_fair(row[stand_col], row[stop_col] if stop_col is not None else None, where, report)
+        wishes.append(Wish(rownum, title, author, priority, price, bought, sheet_says, publisher, why, fair))
     return wishes
+
+
+def read_fair(stand, stop, where: str, report: Report) -> dict | None:
+    """Columns O and P: «L3 · Hall 3» and the stop number become {"stop", "stand", "hall"}, plus
+    "edition" (the route buys another edition, from that publisher) and "ask" (the stand only shares
+    the publisher's name). «Not at the fair» becomes {"absent": True}; blank and «Already own», None."""
+    text = " ".join(str(stand or "").split())
+    if not text or text == ALREADY_OWN:
+        return None
+    if text == NOT_AT_FAIR:
+        return {"absent": True}
+    match = FAIR_STAND_RE.match(text)
+    if not match:
+        report.warnings.append(f"{where}, column {FAIR_STAND_HEADER!r}: {text!r} is not a stand the site can read, "
+                               "so the book is left off the fair route.")
+        return None
+    number = None
+    if isinstance(stop, (int, float)) and not isinstance(stop, bool) and stop == int(stop) and stop > 0:
+        number = int(stop)
+    elif isinstance(stop, str) and stop.strip().isdigit() and int(stop) > 0:
+        number = int(stop)
+    if number is None:
+        report.warnings.append(f"{where}: stand {match[1]} has no stop number in {FAIR_STOP_HEADER!r}, "
+                               "so the book is left off the fair route.")
+        return None
+    fair = {"stop": number, "stand": match[1], "hall": int(match[2])}
+    if match[3]:
+        fair["edition"] = match[3].strip()
+    if match[4]:
+        fair["ask"] = True
+    return fair
+
+
+def check_fair_stands(items: list[dict], fair_map: dict) -> list[str]:
+    """Warnings for wishes placed at a stand that site/data/fair.json does not have in that hall."""
+    stands = fair_map.get("stands") or {}
+    warnings = []
+    for item in items:
+        fair = item.get("fair") or {}
+        if "stand" in fair and (stands.get(fair["stand"]) or {}).get("hall") != fair["hall"]:
+            warnings.append(f"Wishlist {item['title']!r}: stand {fair['stand']} in Hall {fair['hall']} is not on "
+                            "the fair maps (site/data/fair.json), so the page lists it without a place on the map.")
+    return warnings
 
 
 # --- Turning rows into published records -------------------------------------
@@ -693,7 +754,18 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
             item["bought"] = True
         if owned:
             item["owned"] = True
+        if w.fair:
+            item["fair"] = w.fair
         items.append(item)
+
+    # Each stop of the fair route is one stand.
+    stop_stand = {}
+    for w in wishes:
+        if w.fair and "stop" in w.fair:
+            first = stop_stand.setdefault(w.fair["stop"], w.fair["stand"])
+            if first != w.fair["stand"]:
+                report.warnings.append(f"{WISHLIST_SHEET} row {w.row}: fair stop {w.fair['stop']} is stand {first} "
+                                       f"in another row, not {w.fair['stand']}.")
 
     # Buying order: only what is still wanted gets a number.
     rank = {p.lower(): i for i, p in enumerate(PRIORITIES)}
@@ -731,6 +803,10 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         f"{sum('evidence' in i for i in items)} with prize or list evidence, {sum('readers' in i for i in items)} "
         f"with readers' ratings, {sum('about' in i for i in items)} with a Wikipedia excerpt.",
     ]
+    if any("fair" in i for i in items):
+        report.lines.append(
+            f"  Fair route: {sum('stop' in i.get('fair', {}) for i in items)} wishes at {len(stop_stand)} stops, "
+            f"{sum('absent' in i.get('fair', {}) for i in items)} not at the fair.")
     for w, owned in disagreements:
         report.lines.append(
             f"  Row {w.row} {w.title!r}: the Sheet says {'already own' if w.sheet_says_owned else 'new'}, "
@@ -804,6 +880,12 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
         sp = item.get("storePrice")
         if sp is not None and (not isinstance(sp, dict) or set(sp) - STORE_PRICE_FIELDS or "currency" not in sp):
             problems.append(f"Wishlist item {item.get('title')!r} has an unexpected store price: {sp!r}")
+        fair = item.get("fair")
+        if fair is not None and not (isinstance(fair, dict) and not set(fair) - FAIR_FIELDS and (
+                fair == {"absent": True}
+                or (isinstance(fair.get("stop"), int) and isinstance(fair.get("hall"), int)
+                    and FAIR_CODE.match(str(fair.get("stand", ""))) and "absent" not in fair))):
+            problems.append(f"Wishlist item {item.get('title')!r} has an unexpected fair stand: {fair!r}")
     if rows is not None:
         expected = sum(b.shelf != UNCONFIRMED for b in rows) if config["excludeUnconfirmed"] else len(rows)
         if books_doc["count"] != expected or len(books_doc["books"]) != expected:
@@ -860,6 +942,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {p}", file=sys.stderr)
         return 1
 
+    report.warnings += check_fair_stands(wishlist_doc["items"], load_json(args.site / "data" / "fair.json"))
     labels = load_json(args.site / "categories.json")
     for category in sorted({b.get("category", "") for b in books_doc["books"]} - set(labels)):
         report.warnings.append(f"Category {category!r} has no label in site/categories.json yet.")

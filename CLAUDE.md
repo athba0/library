@@ -91,6 +91,21 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   its match rules would drop them on the next run). Where the wished edition is sold out,
   they name an edition from another publisher that is in stock (title and author over
   edition). The build ignores these columns; they are a shopping list, not site data.
+- Columns O–P (added 19 Dec 2026, at Nasser's request) place each wish at the Cairo book fair:
+  `Fair stand` («L3 · Hall 3», with «other edition: …» or «ask first» where that applies,
+  «Not at the fair», or «Already own») and `Fair stop`, the stop number in walking order
+  (sort by it to walk the fair). They come from the fair's hall lists and maps of 16 Dec 2026
+  (a stand's code is the list's section letter and row number; a «••» row shares the stand
+  above it) and first fed a private artifact page, «مسار معرض الكتاب».
+- The site's Book fair page (`#/fair`, added 19 Dec 2026 at Nasser's request) is drawn from
+  these two columns. `read_fair()` turns them into each wish's `fair` field
+  (`{stop, stand, hall, edition?, ask?}`, or `{absent: true}`); a value it cannot read is a
+  warning and leaves the book off the route. `site/data/fair.json` (the hall maps' crops,
+  entrances and every stand's rectangle, in the PDFs' points, plus hand-checked names: the
+  PDFs garble «لا», so names are typed in `names.py`) and `site/fair/hall*.jpg` are made by
+  `data/enrichment/fair/make_fair_map.py` (gitignored, needs PyMuPDF and the map PDF). The
+  build warns when a stand is not on those maps. New maps from the fair: rerun that folder's
+  scripts, then update the Sheet's columns.
 - Three original rows (105–107) hold a remark about a 2024 order in the Publisher
   column. `NOT_A_PUBLISHER` keeps such remarks off the site and the audit rejects them.
 
@@ -183,7 +198,9 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   score and buying order computed from it, a Wikipedia excerpt, and whether Neel wa Furat
   has no edition in stock (`availability`). Prices are hidden unless Nasser
   turns them on (`config.showWishlistPrices`). **He turned them on (13 Dec 2026)**,
-  so the estimated max price is published. Prices paid and totals never are.
+  so the estimated max price is published. Prices paid and totals never are, so the Book
+  fair page shows each book's estimate but no sum per stand or hall. That page also
+  publishes each wish's fair stand and stop; visitors' ticks stay in their own browser.
 - Wishlist covers and store prices (decided 15 Dec 2026): each item gets a cover and a
   Neel wa Furat link (`enrich.py neelwafurat --wishlist`). The store's price is shown
   only for the same edition (same publisher), in its own currency, with the date it

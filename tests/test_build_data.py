@@ -61,8 +61,13 @@ def make_workbook(path, catalogue_rows, wishlist_rows, catalogue_header=None, re
     wl.append(["Spent so far (EGP)", 0, "Estimated total (EGP)", 1000])
     wl.append(["Still to buy", 3])
     wl.append(["Max price = estimated Egyptian retail price (EGP), late 2026."])
-    # Column I ("Why recommended") is added when a row has a ninth value.
-    wl.append(list(bd.WISHLIST_HEADERS) + ([bd.WHY_HEADER] if any(len(r) > 8 for r in wishlist_rows) else []))
+    # Column I ("Why recommended") is added when a row has a ninth value, and the store and
+    # fair columns J-P when a row has more.
+    header = list(bd.WISHLIST_HEADERS) + ([bd.WHY_HEADER] if any(len(r) > 8 for r in wishlist_rows) else [])
+    if any(len(r) > 9 for r in wishlist_rows):
+        header += ["Neel wa Furat", "Store price (QAR)", "Availability", "Store edition", "Checked",
+                   bd.FAIR_STAND_HEADER, bd.FAIR_STOP_HEADER]
+    wl.append(header)
     for row in wishlist_rows:
         wl.append(list(row))
     wl.append([None, None, None, None, None, None, False, None])  # an empty checkbox row
@@ -333,6 +338,58 @@ class BuildTest(unittest.TestCase):
         self.assertFalse(bd.audit({"books": []}, doc, {"showWishlistPrices": True}))
         doc["items"][0]["availability"] = {"status": "نافد (بإمكانك إضافته)"}
         self.assertTrue(bd.audit({"books": []}, doc, {"showWishlistPrices": True}))
+
+    def test_fair_stand_and_stop(self):
+        store = (None,) * 5  # columns J-N, which the build ignores
+        row = lambda title, stand, stop, bought=False: (title, "مؤلف", None, "High", 100, "New", bought, None, None,
+                                                        *store, stand, stop)
+        wishlist = [
+            row("أ", "L3 · Hall 3", 77),
+            row("ب", "B6 · Hall 1 · other edition: الدار المصرية اللبنانية", 4.0),
+            row("ج", "S30 · Hall 6 · ask first", "89"),
+            row("د", "Not at the fair", None),
+            row("هـ", "Already own", None),
+            row("و", None, None),
+            row("ز", "somewhere in hall 2", 3),
+            row("ح", "E6 · Hall 2", None),
+            row("ط", "K5 · Hall 3", 77, bought=True),  # stop 77 is L3 in row 1
+        ]
+        _, doc, report = self.build(wishlist=wishlist)
+        fair = {i["title"]: i.get("fair") for i in doc["items"]}
+        self.assertEqual(fair["أ"], {"stop": 77, "stand": "L3", "hall": 3})
+        self.assertEqual(fair["ب"], {"stop": 4, "stand": "B6", "hall": 1, "edition": "الدار المصرية اللبنانية"})
+        self.assertEqual(fair["ج"], {"stop": 89, "stand": "S30", "hall": 6, "ask": True})
+        self.assertEqual(fair["د"], {"absent": True})
+        for title in ("هـ", "و", "ز", "ح"):
+            self.assertIsNone(fair[title], title)
+        warnings = "\n".join(report.warnings)
+        self.assertIn("'somewhere in hall 2' is not a stand", warnings)
+        self.assertIn("stand E6 has no stop number", warnings)
+        self.assertIn("fair stop 77 is stand L3 in another row, not K5", warnings)
+        self.assertFalse(bd.audit({"books": []}, doc, {"showWishlistPrices": False}))
+
+        doc["items"][0]["fair"] = {**fair["أ"], "note": "x"}
+        self.assertTrue(bd.audit({"books": []}, doc, {"showWishlistPrices": False}))
+        doc["items"][0]["fair"] = {"stop": "77", "stand": "L3", "hall": 3}
+        self.assertTrue(bd.audit({"books": []}, doc, {"showWishlistPrices": False}))
+
+        fair_map = {"stands": {"L3": {"hall": 3}, "B6": {"hall": 1}, "S30": {"hall": 6}}}
+        items = [{"title": "أ", "fair": {"stop": 1, "stand": "L3", "hall": 3}},
+                 {"title": "ب", "fair": {"stop": 2, "stand": "L3", "hall": 2}},
+                 {"title": "ج", "fair": {"stop": 3, "stand": "Z9", "hall": 3}},
+                 {"title": "د", "fair": {"absent": True}}]
+        self.assertEqual(len(bd.check_fair_stands(items, fair_map)), 2)
+
+    def test_the_fair_map_has_every_route_stand(self):
+        fair_map = json.loads((ROOT / "site" / "data" / "fair.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(h["hall"] for h in fair_map["halls"]), [1, 2, 3, 4, 5, 6])
+        for hall in fair_map["halls"]:
+            self.assertTrue((ROOT / "site" / hall["image"]).exists(), hall["image"])
+        wishlist = json.loads((ROOT / "site" / "data" / "wishlist.json").read_text(encoding="utf-8"))
+        self.assertEqual(bd.check_fair_stands(wishlist["items"], fair_map), [])
+        for code, stand in fair_map["stands"].items():
+            self.assertRegex(code, bd.FAIR_CODE)
+            self.assertEqual(len(stand["rect"]), 4)
 
     def test_wishlist_score_order_evidence_and_publisher_remarks(self):
         wishlist = [

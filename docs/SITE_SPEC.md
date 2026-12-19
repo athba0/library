@@ -31,10 +31,19 @@ to check titles before he buys.
    - Mark items that are bought and items flagged as already owned. Hide them by default, with a toggle to show them.
    - Prices stay hidden unless `config.showWishlistPrices` is true.
    - A short intro line for gift-givers.
-4. **Shelves / الخزائن**
+4. **Book fair / المعرض** (added 19 Dec 2026)
+   - A walking route through the Cairo book fair to collect the wishlist: one stop per
+     publisher's stand, numbered in walking order, hall by hall (`#/fair/3` opens hall 3).
+   - Each hall's map with its stands outlined and numbered; tap a number to see that
+     stand's books. Each book shows its priority, the other edition to buy where the route
+     uses one, and its estimate when prices are on. No totals.
+   - Tick boxes for what has been bought, kept in the visitor's browser only.
+   - A search box that says which hall and stand has a book, and a list of the books whose
+     publishers are not at the fair, with their priority and store link.
+5. **Shelves / الخزائن**
    - A visual grid of the 8 cabinets × 7 shelves.
    - Each cell shows the number of books on that shelf. Tap a cell to list its books in order.
-5. **Stats / إحصاءات**
+6. **Stats / إحصاءات**
    - Totals.
    - Books per category (bar chart; plain SVG/CSS is fine).
    - The top 15 authors by number of books.

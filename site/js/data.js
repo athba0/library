@@ -28,6 +28,13 @@ export async function load() {
   data.updated = books.updated;
 }
 
+// The fair's hall maps and stands (see the fair page). Loaded when that page opens.
+let fairMap = null;
+export async function loadFair() {
+  fairMap ??= await getJSON('data/fair.json');
+  return fairMap;
+}
+
 export const cabinetOf = (book) =>
   book.shelf === 'desk' ? 'desk' : book.shelf ? book.shelf.split('-')[0] : '';
 
