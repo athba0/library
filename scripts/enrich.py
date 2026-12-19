@@ -509,7 +509,7 @@ def nwf_in_stock(availability: str) -> bool:
     """A result card's availability line is empty while the book is in stock. It reads
     «يتوفر في 48 ساعة» when the store can get it within two days, and «نافد» (sold out)
     when it cannot; the store then offers to try to find a copy."""
-    return not availability or bool(re.search("متوفر|يتوفر", availability) and not re.search("غير|نافد", availability))
+    return bd.store_status(availability) is None
 
 
 def text_of(fragment: str) -> str:

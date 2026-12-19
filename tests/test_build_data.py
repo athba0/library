@@ -297,6 +297,39 @@ class BuildTest(unittest.TestCase):
         doc["items"][0]["storePrice"] = {"amount": 1, "currency": "QAR", "paid": 2}
         self.assertTrue(bd.audit({"books": []}, doc, {"showWishlistPrices": True}))
 
+    def test_wishlist_sold_out_tag(self):
+        wishlist = [("بيدرو بارامو", "خوان رولفو", "دار المدى", "High", 200, "New", False, None),
+                    ("العادات الذرية", "جيمس كلير", "دار التنوير", "High", 600, "New", False, None),
+                    ("فردقان", "يوسف زيدان", "دار الشروق", "Low", 150, "New", False, None),
+                    ("وحي", "حبيب عبد الرب سروري", "دار الساقي", "Low", 150, "New", False, None)]
+        key = lambda w: bd.edition_key(w[0], w[1], w[2])
+        enrichment = {
+            "neelwafurat": {
+                key(wishlist[0]): {"id": "lbb1-1", "edition": True, "availability": "نافد", "checked": "2026-12-19",
+                                   "price": 30.0, "currency": "QAR"},
+                key(wishlist[1]): {"id": "lbb2-2", "edition": True, "availability": "نافد", "price": 40.0, "currency": "QAR",
+                                   "inStockElsewhere": {"id": "lbb3-3", "publisher": "منشورات الرمل", "price": 36.4, "currency": "QAR"}},
+                key(wishlist[2]): {"id": "egb4-4", "edition": True, "availability": "يتوفر في 48 ساعة"},
+            },
+            # found by hand under another title (enrich.py cannot keep these)
+            "neelwafurat-manual": {key(wishlist[3]): {"id": "lbb5-5", "edition": True, "availability": "", "checked": "2026-12-19"}},
+        }
+        _, doc, _ = self.build(wishlist=wishlist, enrichment=enrichment, config={"showWishlistPrices": True})
+        pedro, habits, fardaqan, wahy = doc["items"]
+        self.assertEqual(pedro["availability"], {"status": "soldOut", "checked": "2026-12-19"})
+        self.assertEqual(pedro["store"], bd.NWF_ITEM + "lbb1-1")
+        # The wished edition is sold out, another is in stock: link to it, without its price or a tag.
+        self.assertEqual(habits["store"], bd.NWF_ITEM + "lbb3-3")
+        self.assertNotIn("availability", habits)
+        self.assertNotIn("storePrice", habits)
+        self.assertNotIn("availability", fardaqan)  # it can come within 48 hours
+        self.assertEqual(wahy["store"], bd.NWF_ITEM + "lbb5-5")
+        self.assertEqual([bd.store_status(a) for a in ("", "نافد", "تحت الطبع", "ملغى", "غير متوفر حالياً")],
+                         [None, "soldOut", "reprinting", "withdrawn", "soldOut"])
+        self.assertFalse(bd.audit({"books": []}, doc, {"showWishlistPrices": True}))
+        doc["items"][0]["availability"] = {"status": "نافد (بإمكانك إضافته)"}
+        self.assertTrue(bd.audit({"books": []}, doc, {"showWishlistPrices": True}))
+
     def test_wishlist_score_order_evidence_and_publisher_remarks(self):
         wishlist = [
             # Low priority but strong evidence: still after every High book.

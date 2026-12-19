@@ -74,6 +74,11 @@ function wishItem(item, showPrices) {
   if (groupBy !== 'priority') tags.push(`<span class="chip">${esc(t(`wish.${item.priority}`))}</span>`);
   if (item.bought) tags.push(`<span class="status-tag">${esc(t('wish.bought'))}</span>`);
   else if (item.owned) tags.push(`<span class="status-tag">${esc(t('wish.owned'))}</span>`);
+  else if (item.availability) {
+    // No edition is in stock at Neel wa Furat (see wish_store_details in build_data.py).
+    const when = item.availability.checked ? formatDate(item.availability.checked) : '';
+    tags.push(`<span class="status-tag sold-out" title="${esc(t('wish.unavailableTitle', when))}">${esc(t(`wish.${item.availability.status}`))}</span>`);
+  }
 
   if (item.score != null) {
     tags.unshift(`<span class="score" title="${esc(t('wish.scoreTitle', item.points))}">${esc(t('wish.score', item.score))}</span>`);

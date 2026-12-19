@@ -65,12 +65,14 @@ _TEMPLATE_LEFTOVER = re.compile(r"^\s*(?:قالب|Template):\s*بطاقة كتا
 def clean_excerpt(text: str) -> str:
     return _TEMPLATE_LEFTOVER.sub("", text)
 WISH_FIELDS = {"id", "title", "author", "publisher", "key", "priority", "price", "bought", "owned",
-               "cover", "store", "storePrice", "order", "score", "points", "evidence", "readers", "about"}
+               "cover", "store", "storePrice", "availability", "order", "score", "points", "evidence", "readers", "about"}
 EVIDENCE_FIELDS = {"src", "year", "result", "rank"}
 READERS_FIELDS = {"avg", "count"}
 POINTS_FIELDS = {"prizes", "readers", "fit"}
 WHY_HEADER = "Why recommended"  # Wishlist column I: the outside evidence for each row
 STORE_PRICE_FIELDS = {"amount", "currency", "checked"}
+AVAILABILITY_FIELDS = {"status", "checked"}
+STORE_STATUSES = {"soldOut", "reprinting", "withdrawn"}  # the site's words for them are in i18n.js
 
 DEFAULT_CONFIG = {
     "showWishlistPrices": False,
@@ -481,18 +483,46 @@ def extra_details(book: Book, enrichment: dict, config: dict, split: set[str] = 
     return out
 
 
+def store_status(availability: str) -> str | None:
+    """None while Neel wa Furat has the book in stock (its result card shows no
+    availability, or «يتوفر في 48 ساعة»), else soldOut («نافد»), reprinting («تحت الطبع»)
+    or withdrawn («ملغى»)."""
+    text = str(availability or "").strip()
+    if not text or (re.search("متوفر|يتوفر", text) and not re.search("غير|نافد", text)):
+        return None
+    if "تحت الطبع" in text:
+        return "reprinting"
+    if re.search("ملغ[ىي]", text):
+        return "withdrawn"
+    return "soldOut"
+
+
 def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
     """Cover and Neel wa Furat link for a wishlist item (`enrich.py neelwafurat --wishlist`).
     The store's price is given only for the same edition (same publisher), with its
-    currency and the date it was checked, and only while wishlist prices are shown."""
-    entry = enrichment.get("neelwafurat", {}).get(edition_key(wish.title, wish.author, wish.publisher)) or {}
-    asr = enrichment.get("aseeralkotb", {}).get(edition_key(wish.title, wish.author, wish.publisher)) or {}
+    currency and the date it was checked, and only while wishlist prices are shown.
+
+    When that listing is sold out but another edition of the book is in stock, the link
+    goes to the one in stock (title and author matter more than the edition). When no
+    edition is in stock, `availability` says so («نافد»)."""
+    key = edition_key(wish.title, wish.author, wish.publisher)
+    # Wishes Claude found by hand under another title or spelling (19 Dec 2026), which the
+    # lookup's match rules cannot keep.
+    entry = (enrichment.get("neelwafurat", {}).get(key) or enrichment.get("neelwafurat-manual", {}).get(key) or {})
+    asr = enrichment.get("aseeralkotb", {}).get(key) or {}
     out = {}
     cover = entry.get("cover") or local_cover(asr) or entry.get("otherCover")
     if cover:
         out["cover"] = cover
+    status = store_status(entry.get("availability", ""))
+    elsewhere = entry.get("inStockElsewhere") or {}
+    if status and elsewhere.get("id"):
+        out["store"] = NWF_ITEM + elsewhere["id"]
+        return out  # another edition: no price, no tag
     if entry.get("id"):
         out["store"] = NWF_ITEM + entry["id"]
+    if status and entry.get("id"):
+        out["availability"] = {"status": status, **({"checked": entry["checked"]} if entry.get("checked") else {})}
     if (config["showWishlistPrices"] and entry.get("edition") and entry.get("price")
             and entry.get("currency")):
         out["storePrice"] = {"amount": float(entry["price"]), "currency": str(entry["currency"])}
@@ -759,6 +789,10 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
             problems.append(f"Wishlist item {item.get('title')!r} has unexpected rating fields")
         if NOT_A_PUBLISHER.search(item.get("publisher", "")):
             problems.append(f"Wishlist item {item.get('title')!r} publishes a remark as its publisher")
+        av = item.get("availability")
+        if av is not None and (not isinstance(av, dict) or set(av) - AVAILABILITY_FIELDS
+                               or av.get("status") not in STORE_STATUSES):
+            problems.append(f"Wishlist item {item.get('title')!r} has an unknown availability: {av!r}")
         sp = item.get("storePrice")
         if sp is not None and (not isinstance(sp, dict) or set(sp) - STORE_PRICE_FIELDS or "currency" not in sp):
             problems.append(f"Wishlist item {item.get('title')!r} has an unexpected store price: {sp!r}")

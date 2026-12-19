@@ -178,7 +178,8 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   Nor how many copies of a book are in the house: Nasser had the "2 copies"
   badge removed (14 Dec 2026), and the audit rejects a `copies` field.
 - Wishlist: publish title, author, publisher, priority, the evidence from column I, the
-  score and buying order computed from it, and a Wikipedia excerpt. Prices are hidden unless Nasser
+  score and buying order computed from it, a Wikipedia excerpt, and whether Neel wa Furat
+  has no edition in stock (`availability`). Prices are hidden unless Nasser
   turns them on (`config.showWishlistPrices`). **He turned them on (13 Dec 2026)**,
   so the estimated max price is published. Prices paid and totals never are.
 - Wishlist covers and store prices (decided 15 Dec 2026): each item gets a cover and a
@@ -264,7 +265,14 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   `availability`. Among same-edition listings the lookup prefers one in stock, and when
   the chosen listing is not in stock it keeps the cheapest in-stock edition of the same
   book as `inStockElsewhere`. A refresh reuses a cached listing's ISBN and page count
-  rather than reading its page again. The site does not show availability yet.
+  rather than reading its page again.
+- The wishlist page tags a wish «نافد» (or «تحت الطبع», «ملغى») when no edition of it is
+  in stock (Nasser asked for this, 19 Dec 2026). `store_status()` in `build_data.py`
+  reads the store's wording, and `enrich.nwf_in_stock()` uses it too. When the wished
+  edition is sold out but another is in stock, the store link goes to that one, with no
+  price and no tag. Bought and owned wishes get no tag. The 39 wishes Claude found by
+  hand are in `data/enrichment/neelwafurat-manual.json` (gitignored), which the build
+  uses when the store cache has nothing for a wish and `enrich.py` never rewrites.
 - A publisher added to the Sheet changes the book's edition key, so it needs a new
   store lookup. Until then (and if that lookup finds nothing) the build falls back to
   the entry under the same work with no publisher, and uses only its link and cover,
