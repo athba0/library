@@ -792,6 +792,21 @@ def recommend(wishes: list[Wish], rows: list[Book], report: Report) -> dict[int,
     return out
 
 
+def published_books(rows: list[Book], exclude_unconfirmed: bool = True) -> list[tuple[Book, str]]:
+    """The catalogue rows the site lists, in shelf order, each with its id: a hash of
+    the title, author and volume, plus which copy it is. scripts/isbn_scans.py uses
+    this too, to find the row a scan from the site's shelf scan belongs to."""
+    published = [b for b in rows if b.shelf != UNCONFIRMED] if exclude_unconfirmed else list(rows)
+    published.sort(key=shelf_sort_key)
+    seen: Counter = Counter()
+    out = []
+    for b in published:
+        base = (normalize(b.title), normalize(b.author), b.vol)
+        seen[base] += 1
+        out.append((b, short_id(*base, str(seen[base]))))
+    return out
+
+
 def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tuple[dict, dict, Report]:
     import openpyxl  # imported here so the normalization tests run without it
 
@@ -808,17 +823,10 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         raise BuildError(report.errors)
 
     # Books -------------------------------------------------------------------
-    in_house = [b for b in rows if b.shelf != UNCONFIRMED]
     split = split_volumes(rows)
-    published = in_house if config["excludeUnconfirmed"] else list(rows)
-    published.sort(key=shelf_sort_key)
-
-    seen: Counter = Counter()
     books = []
-    for b in published:
-        base = (normalize(b.title), normalize(b.author), b.vol)
-        seen[base] += 1
-        record = {"id": short_id(*base, str(seen[base])), "title": b.title}
+    for b, book_id in published_books(rows, config["excludeUnconfirmed"]):
+        record = {"id": book_id, "title": b.title}
         for field in ("author", "vol", "publisher", "category"):
             if getattr(b, field):
                 record[field] = getattr(b, field)

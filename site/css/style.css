@@ -507,6 +507,55 @@ html.scanning { overflow: hidden; }
 .verdict .wish-hint { margin-block-start: 0.5rem; }
 .verdict .wish-hint a { color: inherit; font-weight: 500; }
 
+/* Shelf scan (views/isbn.js) --------------------------------------------- */
+
+.isbn-cell { text-decoration: none; }
+.isbn-cell.part { background: var(--accent-soft); }
+.isbn-cell.done { background: var(--yes-bg); color: var(--yes-text); }
+.isbn-cell.empty { opacity: 0.35; cursor: default; }
+.isbn-list { list-style: none; margin: 1rem 0; padding: 0; }
+.isbn-book {
+  display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; gap: 0.25rem 0.6rem; align-items: start;
+  padding-block: 0.6rem; border-block-start: 1px solid var(--border);
+}
+.isbn-book.dim { opacity: 0.55; }
+.isbn-pos { font-weight: 700; color: var(--muted); text-align: center; }
+.isbn-text { display: grid; gap: 0.1rem; min-inline-size: 0; }
+.isbn-text .book-title { font-weight: 500; }
+.isbn-text .book-by, .isbn-text .book-meta { color: var(--muted); font-size: 0.875rem; }
+.isbn-text .book-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-block-start: 0.15rem; }
+.isbn-actions { display: grid; justify-items: end; }
+.isbn-actions .link-button { padding-block: 0.25rem; }
+.chip.isbn-new { background: var(--yes-bg); color: var(--yes-text); }
+.chip.isbn-same { background: var(--chip-bg); color: var(--chip-text); }
+.chip.isbn-differs { background: var(--no-bg); color: var(--no-text); }
+.chip.isbn-none { background: var(--chip-bg); color: var(--muted); }
+.isbn-shelves { display: flex; justify-content: space-between; gap: 1rem; margin-block: 1rem; }
+.isbn-send { margin-block-start: 1.5rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
+.isbn-send h2 { margin-block-start: 0; }
+.isbn-send-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.isbn-sent:empty { display: none; }
+
+/* The camera in a queue: the book to scan above the picture, buttons below. */
+.scanner { grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
+.scanner-caption { padding: 0 1rem 0.5rem; text-align: center; }
+.scanner-caption p { margin: 0; }
+.scanner-step { font-size: 0.85rem; opacity: 0.8; }
+.scanner-book { font-size: 1.2rem; font-weight: 700; line-height: 1.4; }
+.scanner-by { font-size: 0.9rem; opacity: 0.85; }
+.scanner.queue .scanner-view { inline-size: min(100vw, calc((100dvh - 20rem) * var(--ratio))); }
+.scanner.queue .scanner-msg { padding-block-end: 0.5rem; min-block-size: 3rem; }
+.scanner-tools {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem;
+  padding: 0 1rem calc(env(safe-area-inset-bottom) + 1rem);
+}
+.scanner-tools:empty { display: none; }
+.scanner-tools button {
+  font: inherit; font-weight: 500; min-block-size: 3rem; padding-inline: 1.1rem; cursor: pointer;
+  color: #fff; background: transparent; border: 1px solid #fff; border-radius: var(--radius);
+}
+.scanner-tools button.main { color: #000; background: #fff; }
+
 /* Wishlist ---------------------------------------------------------------- */
 
 .toggle {

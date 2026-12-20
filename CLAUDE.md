@@ -42,6 +42,23 @@ Row 1 is the header. Data starts at row 2, one book (one physical volume) per ro
 | I | Read | Checkbox, added 13 Dec 2026. Ticked = Nasser has read it. Optional in the build: an export without it still works. |
 | J | ISBN | Added 18 Dec 2026 for ISBNs Nasser types in himself (first: row 7, «ألف عالم وعالم»). Optional in the build. The Sheet stores an all-digit ISBN as a number; `sheet_isbn()` turns it back into text and restores an ISBN-10's leading zero. One with a wrong check digit is a warning and is left out. A Sheet ISBN wins over every looked-up ISBN, and `scripts/aseeralkotb.py` matches it directly (cover, page count) even without a publisher. On 18 Dec 2026 364 ISBNs were written here from the audit reports (see «Title and author over edition»). |
 
+Shelf scan (20 Dec 2026, Nasser asked for it): the site's `#/isbn` page (linked from each
+shelf, not in the menu) queues a shelf's books in shelf order and reads each one's barcode
+with the phone's camera, «تخطَّ» for a book with none; the queue can run on to the next
+shelf. Books that have an ISBN are scanned too (his copy's own ISBN beats a looked-up one);
+a switch limits the queue to books with none. The scans stay in his browser until he copies,
+shares or downloads them (text starting `library-isbn-scans 1`). When he sends them:
+
+1. Save the text and run `.venv/bin/python scripts/isbn_scans.py scans.tsv --plan plan.json`.
+   It finds each row (by the site's book id, `published_books()`; else by title and shelf),
+   checks the ISBN, and looks it up in aseeralkotb's index and the store and Open Library
+   caches. «Write»: a source lists it under the same title, or no source knows it. «Hold»:
+   a source names another title, one ISBN went to two titles, column J gives it to another
+   row, or no row was found. Show him the held ones; do not write them unasked.
+2. Write the plan's ISBNs into column J with the Sheet connector (a looked-up ISBN the
+   site showed is replaced by the scanned one; the report says which).
+3. He exports the Sheet; rebuild and push as usual.
+
 ### Shelf system
 
 - Cabinets **1, 2, 3, 4, 5, 7, 8 and 9** hold books, 7 shelves each. Shelf 1 is the **top** shelf.

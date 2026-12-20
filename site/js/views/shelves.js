@@ -35,7 +35,8 @@ function drawDetail(shelfMap, scroll) {
   detail.innerHTML = `
     <h2>${esc(shelfLabel(selected))} <span class="muted">(${esc(t('books', books.length))})</span></h2>
     ${books.length
-      ? `<ol class="results numbered">${books.map((b) => bookItem(b, { withShelf: false })).join('')}</ol>`
+      ? `<ol class="results numbered">${books.map((b) => bookItem(b, { withShelf: false })).join('')}</ol>
+         <p><a href="#/isbn/${esc(selected)}">${esc(t('shelves.scanIsbn'))}</a></p>`
       : `<p class="hint">${esc(t('shelves.empty'))}</p>`}`;
   if (scroll) detail.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }

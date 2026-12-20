@@ -52,6 +52,12 @@ to check titles before he buys.
 5. **Shelves / الخزائن**
    - A visual grid of the 8 cabinets × 7 shelves.
    - Each cell shows the number of books on that shelf. Tap a cell to list its books in order.
+   - Each shelf links to the **shelf scan** (`#/isbn/3-5`, added 20 Dec 2026, not in the
+     menu): its books in shelf order, scanned one after another with the camera left open
+     («تخطَّ» for a book with no barcode), on to the next shelf at the end. A grid at
+     `#/isbn` shows each shelf's progress. Scans stay in the browser until sent (copy,
+     share or a file) for `scripts/isbn_scans.py` to check and Claude to write into the
+     Sheet's ISBN column. A scan of an ISBN another book has on file goes to that book.
 6. **Stats / إحصاءات**
    - Totals.
    - Books per category (bar chart; plain SVG/CSS is fine).

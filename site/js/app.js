@@ -1,6 +1,7 @@
 // Boots the site: loads the data, draws the header and routes between pages.
 // Routes are hashes so the site works from any folder on GitHub Pages:
 //   #/  #/own  #/next  #/wishlist  #/fair  #/fair/3  #/shelves  #/shelves/3-5  #/stats
+//   #/isbn  #/isbn/3-5 (the shelf scan; not in the menu, linked from each shelf)
 
 import { startCovers } from './covers.js';
 import { data, load } from './data.js';
@@ -12,10 +13,11 @@ import * as own from './views/own.js';
 import * as next from './views/next.js';
 import * as wishlist from './views/wishlist.js';
 import * as fair from './views/fair.js';
+import * as isbn from './views/isbn.js';
 import * as shelves from './views/shelves.js';
 import * as stats from './views/stats.js';
 
-const ROUTES = { '': library, own, next, wishlist, fair, shelves, stats };
+const ROUTES = { '': library, own, next, wishlist, fair, shelves, stats, isbn };
 const NAV = [
   ['', 'nav.library'],
   ['own', 'nav.own'],

@@ -128,12 +128,14 @@ export function render(view) {
     update();
   });
   view.querySelector('.scan-button')?.addEventListener('click', (event) => {
-    closeScanner = openScanner((isbn) => {
-      closeScanner = null;
-      input.value = isbn;
-      query = isbn;
-      update();
-    }, event.currentTarget);
+    closeScanner = openScanner(
+      (isbn) => {
+        input.value = isbn;
+        query = isbn;
+        update();
+      },
+      { opener: event.currentTarget, onClose: () => (closeScanner = null) },
+    ).close;
   });
   update();
   input.focus();
