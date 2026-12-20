@@ -96,7 +96,9 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
 - Column I, `Why recommended` (added 14 Dec 2026), names the outside evidence for each
   row, `; `-separated, in fixed wordings (`Arabic Booker 2017 winner`, `BBC Big Read`,
   `Open Library readers 4.1/5 (83 ratings)`). The original 103 rows got theirs on
-  15 Dec 2026 from the same sources; 45 of them have none. The build parses it
+  15 Dec 2026 from the same sources; 51 of them have none (Sheet rows 7–107; the site's
+  line for them said «اختير يدوياً» until 20 Dec 2026, when Nasser said he picked none by
+  hand, and now says only that no evidence was found). The build parses it
   (`EVIDENCE_RULES` in `build_data.py`) and publishes it as structured evidence; a
   wording it does not know is a warning and scores nothing.
 - Columns J–N (added 19 Dec 2026, at Nasser's request) hold each wish on Neel wa Furat:
