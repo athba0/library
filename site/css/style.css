@@ -333,7 +333,7 @@ select { padding: 0.4rem 0.6rem; inline-size: 100%; }
 .nowrap { white-space: nowrap; }
 
 /* A cover sits at the start of the card; the text runs beside it. If the
-   image fails to load it removes itself and the card closes up. */
+   image fails to load (offline, say), ui.js draws one in its place. */
 .book:has(> .cover) { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 0.8rem; align-content: start; }
 .book:has(> .cover) > :not(.cover) { grid-column: 2; }
 .cover {
@@ -435,9 +435,74 @@ select { padding: 0.4rem 0.6rem; inline-size: 100%; }
 .verdict { margin-block: 1rem; }
 .verdict:empty { display: none; }
 .verdict p { margin: 0; }
-.verdict.yes, .verdict.no { border-radius: var(--radius); padding: 1rem 1.1rem; }
+.verdict.yes, .verdict.no, .verdict.maybe { border-radius: var(--radius); padding: 1rem 1.1rem; }
 .verdict.yes { background: var(--yes-bg); color: var(--yes-text); }
 .verdict.no { background: var(--no-bg); color: var(--no-text); }
+.verdict.maybe { background: var(--accent-soft); color: var(--text); }
+.verdict.maybe .verdict-head { font-size: 1.25rem; margin-block-end: 0.25rem; }
+.verdict .link-button { color: inherit; font-weight: 500; }
+.own-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.own-row input { flex: 1 1 14rem; inline-size: auto; min-inline-size: 0; }
+.scan-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
+  flex: 0 0 auto; min-block-size: 3.5rem; padding-inline: 1rem;
+  font: inherit; font-weight: 500; color: var(--accent-text); background: var(--accent);
+  border: none; border-radius: var(--radius); cursor: pointer;
+}
+
+/* The barcode camera (scan.js): full screen, black, the frame's own shape. */
+html.scanning { overflow: hidden; }
+.scanner {
+  position: fixed; inset: 0; z-index: 50;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  background: #000; color: #fff;
+}
+.scanner-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: calc(env(safe-area-inset-top) + 0.5rem) 1rem 0.5rem;
+}
+.scanner-bar h2 { margin: 0; font-size: 1.05rem; font-weight: 500; }
+.scanner-close {
+  font: inherit; font-weight: 500; color: #000; background: #fff;
+  border: none; border-radius: var(--radius); min-block-size: 2.75rem; padding-inline: 1rem; cursor: pointer;
+}
+.scanner-stage { display: grid; place-items: center; min-block-size: 0; overflow: hidden; }
+.scanner-view {
+  --ratio: 0.75;
+  position: relative; overflow: hidden;
+  aspect-ratio: var(--ratio);
+  inline-size: min(100vw, calc((100dvh - 10rem) * var(--ratio)));
+}
+.scanner-view video { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+/* Where scan.js reads (BAND_TOP, BAND_HEIGHT): the middle 36% of the frame. */
+.scanner-guide {
+  position: absolute; inset-inline: 5%; inset-block-start: 32%; block-size: 36%;
+  border: 3px solid #fff; border-radius: 8px;
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45);
+}
+.scanner-guide::after {
+  content: ''; position: absolute; inset-inline: 4%; inset-block-start: 50%;
+  block-size: 2px; background: #f0a58f;
+}
+.scanner.failed .scanner-guide { display: none; }
+.scanner-msg {
+  margin: 0; padding: 0.75rem 1rem calc(env(safe-area-inset-bottom) + 1rem);
+  text-align: center; line-height: 1.6; min-block-size: 4.5rem;
+}
+
+/* Offline (offline.js): a note in the footer and a bar when a newer version is ready. */
+.update-bar {
+  position: fixed; inset-inline: 0.75rem; inset-block-end: calc(env(safe-area-inset-bottom) + 0.75rem); z-index: 40;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem;
+  max-inline-size: 36rem; margin-inline: auto; padding: 0.75rem 1rem;
+  background: var(--text); color: var(--bg); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+}
+.update-bar p { margin: 0; }
+.update-bar button {
+  font: inherit; font-weight: 500; color: var(--text); background: var(--bg);
+  border: none; border-radius: var(--radius); min-block-size: 2.5rem; padding-inline: 1rem; cursor: pointer;
+}
 .verdict-head { font-size: 1.5rem; font-weight: 700; }
 .verdict .wish-hint { margin-block-start: 0.5rem; }
 .verdict .wish-hint a { color: inherit; font-weight: 500; }

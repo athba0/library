@@ -49,6 +49,49 @@ class NormalizeTest(unittest.TestCase):
         self.assertFalse(bd.matches(key, bd.query_tokens("دوستويفسكي الأبله")))
 
 
+class SameWriterTest(unittest.TestCase):
+    """The author point of the buying order: pairs from the real wishlist and catalogue."""
+
+    def same(self, a, b):
+        return any(bd.same_writer(x, y) for x in bd.writers(a) for y in bd.writers(b))
+
+    def test_one_person_spelled_two_ways(self):
+        for a, b in [
+            ("غازي القصيبي", "غازي عبد الرحمن القصيبي"),       # middle names on one side only
+            ("أبو الحسن الندوي", "أبو الحسن علي الحسني الندوي"),
+            ("كنوت همسون", "كنوت هامسون"),                     # long vowels in the surname
+            ("إرنست همينغوي", "إرنست همنغواي"),
+            ("ياسوناري كواباتا", "ياسوناري كاواباتا"),
+            ("ميشال فوكو", "ميشيل فوكو"),                      # a long vowel swapped in the first name
+            ("إرفين يالوم", "إرفين د. يالوم"),                 # initials and titles are dropped
+            ("علي الوردي", "د. علي الوردي"),
+            ("ميغيل دي ثيربانتس", "ثربانتس"),                  # a one-word name
+            ("إبراهيم نصر الله", "إبراهيم نصر الله"),
+            ("روجر فيشر، ويليام يوري", "ويليام يوري"),         # one of two authors
+            ("قسطنطين جيورجيو", "كونستانتان فيرجيل جورجيو"),   # SAME_WRITERS
+        ]:
+            with self.subTest(a=a, b=b):
+                self.assertTrue(self.same(a, b))
+
+    def test_strangers_who_share_a_surname(self):
+        for a, b in [
+            ("محمد الأشعري", "محمد متولي الشعراوي"),           # both read شعر without long vowels
+            ("محمد حسنين هيكل", "محمد حسين هيكل"),             # the middle names differ
+            ("أحمد أمين", "جلال أمين"),
+            ("علاء الأسواني", "ابن سينا"),
+            ("هان كانغ", "ستيفن كينغ"),
+            ("الطيب صالح", "ترجمة: أمين صالح"),                # a translator's credit is not an author
+            ("عمر فضل الله", "إبراهيم نصر الله"),
+            ("خالد النصر الله", "إبراهيم نصر الله"),
+            ("مادلين ميلر", "موليير"),
+            ("إي. بي. وايت", "جوزفين تاي"),                   # what is left of a name is too short
+            ("محمود شقير", "محمد شقير"),                       # محمود is not محمد
+            ("محمد ربيع", "أ.د. محمد شحاته ربيع"),             # DIFFERENT_WRITERS
+        ]:
+            with self.subTest(a=a, b=b):
+                self.assertFalse(self.same(a, b))
+
+
 def make_workbook(path, catalogue_rows, wishlist_rows, catalogue_header=None, read=None):
     """`read`: indexes of catalogue rows whose Read box is ticked. None leaves the column out."""
     wb = openpyxl.Workbook()

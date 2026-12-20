@@ -29,6 +29,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_XLSX = ROOT / "data" / "library.xlsx"
@@ -399,6 +400,109 @@ def same_author(a: set[str], b: set[str]) -> bool:
     return not a or not b or bool(a & b)
 
 
+# --- Is this the same writer? (the buying order's author point) --------------
+# surnames() is too loose to say that two people are one: with long vowels gone,
+# الأشعري and الشعراوي both read شعر, and on 20 Dec 2026 about 160 of the 249 wishes
+# that got the author point got it from a stranger who shares a surname. It still keys
+# the lookup caches, so it stays as it is; the author point uses this stricter rule.
+
+class Writer(NamedTuple):
+    key: str           # the whole name, normalized (for the hand-checked lists below)
+    first: str         # «عبد الوهاب» and «أبو الحسن» count as one first name
+    middle: tuple
+    last: str | None   # «نصر الله» counts as one surname; None for a one-word name
+
+
+_NAME_TITLES = {"د", "دكتور", "شيخ", "امام", "استاذ", "سيد", "واخرون", "اخرون"}
+_NAME_FIRST_JOIN = {"عبد", "ابو", "ابي", "ابن", "بن", "ام"}
+_NAME_LAST_JOIN = {"له", "دين"}  # «الله», «الدين» once their «ال» is dropped
+# Exceptions to the rule, checked by hand (20 Dec 2026), as normalized whole names.
+SAME_WRITERS = {frozenset({"قسطنطين جيورجيو", "كونستانتان فيرجيل جورجيو"})}  # C. Virgil Gheorghiu
+DIFFERENT_WRITERS = {frozenset({"محمد ربيع", "محمد شحاته ربيع"})}  # a novelist; a psychology professor
+
+
+def writers(author: str) -> list[Writer]:
+    """Each person named in an Author cell. A credit such as «ترجمة: …» names a
+    translator, not an author, and is skipped. Unlike normalize(), «ال» is dropped
+    only at the start of a word, so «صالح» stays «صالح»."""
+    out = []
+    for name in re.split("[،,]", author or ""):
+        if ":" in name:
+            continue
+        s = _MARKS.sub("", name.lower())
+        for old, new in _SWAPS:
+            s = s.replace(old, new)
+        words = []
+        for w in s.split():
+            if "." in w:
+                continue  # initials and titles written with a dot (د. ، أ.د. ، ر.)
+            if w.startswith("ال") and len(w) > 2:
+                w = w[2:]
+            if w and w != "ال" and w not in _NAME_TITLES:
+                words.append(w)
+        if not words:
+            continue
+        first, rest = words[0], words[1:]
+        if first in _NAME_FIRST_JOIN and rest:
+            first, rest = f"{first} {rest[0]}", rest[1:]
+        last = None
+        if rest:
+            last, rest = rest[-1], rest[:-1]
+            if last in _NAME_LAST_JOIN and rest:
+                last, rest = f"{rest[-1]} {last}", rest[:-1]
+        out.append(Writer(" ".join(words), first, tuple(rest), last))
+    return out
+
+
+def _edits(a: str, b: str) -> int:
+    """Levenshtein distance."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def _same_word(a: str, b: str) -> bool:
+    """The same name give or take its long vowels, at most two of them (همسون / هامسون,
+    همينغوي / همنغواي), and one if the rest is short. الأشعري / الشعراوي differ by three."""
+    if a == b:
+        return True
+    rest = _LONG_VOWELS.sub("", a)
+    return rest == _LONG_VOWELS.sub("", b) and _edits(a, b) <= (2 if len(rest) >= 3 else 1)
+
+
+def _same_first_name(a: str, b: str) -> bool:
+    """Stricter: one long vowel may stand for another (ميشال / ميشيل), but none may be
+    added, since محمد / محمود, حسن / حسين and عمر / عامر are different names."""
+    return a == b or (len(a) == len(b) and _LONG_VOWELS.sub("", a) == _LONG_VOWELS.sub("", b)
+                      and _edits(a, b) == 1)
+
+
+def same_writer(a: Writer, b: Writer) -> bool:
+    """The same person: first names agree and surnames agree, and where both names have
+    middle names, the shorter one's are all in the longer one (so غازي القصيبي is
+    غازي عبد الرحمن القصيبي, but محمد حسنين هيكل is not محمد حسين هيكل). A one-word name
+    (ثربانتس) is compared with the other's surname."""
+    pair = frozenset({a.key, b.key})
+    if pair in SAME_WRITERS or a.key == b.key:
+        return True
+    if pair in DIFFERENT_WRITERS:
+        return False
+    if a.last is None or b.last is None:
+        one, other = (a, b) if a.last is None else (b, a)
+        target = other.last if other.last is not None else other.first
+        return len(_LONG_VOWELS.sub("", one.first)) >= 3 and _same_word(one.first, target)
+    if not (_same_first_name(a.first, b.first) and _same_word(a.last, b.last)):
+        return False
+    if a.middle and b.middle:
+        short, long_ = sorted((a.middle, b.middle), key=len)
+        return all(any(_same_word(x, y) for y in long_) for x in short)
+    return True
+
+
 def title_words(title: str) -> str:
     """Normalized title without bracketed remarks, padded for whole-word matching."""
     return " " + " ".join(normalize(_BRACKETS.sub("", title)).split()) + " "
@@ -672,12 +776,12 @@ def readers_points(readers: dict | None) -> float:
 def recommend(wishes: list[Wish], rows: list[Book], report: Report) -> dict[int, dict]:
     """Score each wish out of 10 and number the ones still wanted in buying order:
     High, then Medium, then Low; within each, the higher score first."""
-    authors = [surnames(b.author) for b in rows if b.author]
+    library_writers = list({p.key: p for b in rows for p in writers(b.author)}.values())
     out = {}
     for w in wishes:
         evidence, readers, prizes = parse_evidence(w.why, f"{WISHLIST_SHEET} row {w.row}, column I", report)
-        mine = surnames(w.author)
-        fit = 1.0 if mine and any(same_author(mine, a) for a in authors) else 0.0
+        mine = writers(w.author)
+        fit = 1.0 if any(same_writer(a, b) for a in mine for b in library_writers) else 0.0
         points = {"prizes": round(prizes, 1), "readers": round(readers_points(readers), 1), "fit": fit}
         rec = {"score": round(max(0.0, min(10.0, prizes + readers_points(readers) + fit)), 1), "points": points}
         if evidence:

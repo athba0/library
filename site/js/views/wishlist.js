@@ -26,10 +26,11 @@ function inEgp(storePrice) {
 
 function cover(item) {
   // Covers are linked from Neel wa Furat, never copied; no referrer is sent.
+  const tone = PRIORITIES.indexOf(item.priority) + 1;
   return item.cover
     ? `<img class="cover" src="${esc(item.cover)}" alt="" loading="lazy" decoding="async"
-         referrerpolicy="no-referrer" width="56" height="84" onerror="this.remove()">`
-    : `<div class="cover drawn-cover tone-${PRIORITIES.indexOf(item.priority) + 1}" data-id="${esc(item.id)}"
+         referrerpolicy="no-referrer" width="56" height="84" data-tone="${tone}" data-title="${esc(item.title)}">`
+    : `<div class="cover drawn-cover tone-${tone}" data-id="${esc(item.id)}"
          aria-hidden="true"><span dir="auto">${esc(item.title)}</span></div>`;
 }
 

@@ -51,11 +51,13 @@ export function bookItem(book, { compact = false, withShelf = true } = {}) {
 
   // Covers are linked from Open Library or Neel wa Furat, never copied; no referrer is sent.
   // A book without one gets a cover drawn here, which covers.js may swap for Google's.
+  // A linked cover that does not load (offline, say) is drawn too (see drawnOnError).
   let cover = '';
   if (!compact) {
     cover = book.cover
       ? `<img class="cover" src="${esc(book.cover)}" alt="" loading="lazy" decoding="async"
-           referrerpolicy="no-referrer" width="56" height="84" onerror="this.remove()">`
+           referrerpolicy="no-referrer" width="56" height="84" data-tone="${tone(book.category)}"
+           data-title="${esc(String(book.title).split(' / ')[0])}">`
       : `<div class="cover drawn-cover tone-${tone(book.category)}" data-id="${esc(book.id)}" aria-hidden="true">
            <span dir="auto">${esc(String(book.title).split(' / ')[0])}</span></div>`;
   }
@@ -122,4 +124,26 @@ export function lazyList(listEl, sentinelEl, render, chunk = 60) {
     },
     disconnect: () => observer.disconnect(),
   };
+}
+
+// A linked cover that does not load (offline at the fair, or gone from the other
+// site) turns into a drawn one: its title on its colour, from the img's data-title
+// and data-tone. Images do not bubble their errors, so this listens on the way down.
+export function drawnOnError(root = document) {
+  root.addEventListener(
+    'error',
+    (event) => {
+      const img = event.target;
+      if (!(img instanceof HTMLImageElement) || !img.classList.contains('cover') || !('tone' in img.dataset)) return;
+      const drawn = document.createElement('div');
+      drawn.className = `cover drawn-cover tone-${img.dataset.tone}`;
+      drawn.setAttribute('aria-hidden', 'true');
+      const title = document.createElement('span');
+      title.dir = 'auto';
+      title.textContent = img.dataset.title || '';
+      drawn.append(title);
+      img.replaceWith(drawn);
+    },
+    true,
+  );
 }

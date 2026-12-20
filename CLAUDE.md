@@ -112,8 +112,9 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   14 Dec research pool and Arabic Booker longlists and shortlists 2009–2022 from Arabic Wikipedia's
   page for each year; editions from Neel wa Furat and aseeralkotb's data. «Why recommended»
   uses column I's wording and the rating is `recommend()`'s score, except that the author point
-  needs the same full name. aseeralkotb's ratings were not used: most books with 10 or more
-  readers show exactly 4. The build ignores this sheet. Working files: `data/enrichment/fair/picks/`.
+  needed the same full name (the build's rule was looser until 20 Dec 2026). aseeralkotb's
+  ratings were not used: most books with 10 or more readers show exactly 4. The build ignores
+  this sheet. Working files: `data/enrichment/fair/picks/`.
 - Three original rows (105–107) hold a remark about a 2024 order in the Publisher
   column. `NOT_A_PUBLISHER` keeps such remarks off the site and the audit rejects them.
 
@@ -155,7 +156,18 @@ breakdown and evidence under «لماذا؟», and the wishlist page explains it
   top-ten place); BBC Big Read 1.5. These are the weights that picked the 397 added rows;
 - readers, −1 to 3, only with 10 or more Open Library ratings:
   clamp((avg − 3.6) × 2.5, −1, 1.5) + 0.5 × min(log10(count), 3);
-- fit, 1 point when the catalogue holds another book by the author.
+- fit, 1 point when the catalogue holds another book by the author. "The author" means
+  the same person (`writers()` and `same_writer()`, 20 Dec 2026): first names agree (one
+  long vowel may stand for another, ميشال / ميشيل, but none may be added, since محمد and
+  محمود differ), surnames agree give or take two long vowels (همسون / هامسون), and where
+  both names have middle names the shorter one's are all in the longer one (so
+  محمد حسنين هيكل is not محمد حسين هيكل). Titles and initials are dropped and a credit
+  such as «ترجمة: …» is skipped. `SAME_WRITERS` and `DIFFERENT_WRITERS` hold the
+  hand-checked exceptions. Until then the point came from `surnames()`, which drops
+  every long vowel and so matched strangers (الأشعري / الشعراوي, ابن سينا / الأسواني):
+  161 of the 249 wishes that had the point lost it, and the buying order moved. Nasser
+  asked for the fix. `surnames()` is unchanged, since it keys the lookup caches and the
+  owned check, where the title must match as well.
 
 The buying order numbers every wish not bought or owned: High, then Medium, then Low,
 and within each the higher score first. It is the page's default view. Wishlist books get
@@ -389,6 +401,12 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
 - UI is Arabic-first and RTL, with an English toggle. Use `dir="auto"` on any
   field that may hold Latin text.
 - No backend, no database, no tracking scripts. Everything is static files plus one JSON per dataset.
+- Offline and the barcode scan (20 Dec 2026, for the book fair; see docs/SITE_SPEC.md):
+  `site/sw.js` keeps the site on the phone. Its file list and version are written at
+  deploy time by `scripts/stamp_sw.py` (the workflow runs it on the copy it publishes);
+  never commit a stamped `sw.js` (a test checks). `site/js/ean.js` reads book barcodes
+  where the browser cannot; `tests/ean_decoder.mjs` (run in CI) draws barcodes, blurred,
+  noisy and slanted, and fails on any wrong number. No library was added for either.
 - Keep dependencies minimal: `openpyxl` for the build, nothing for the site.
   On every push to `main`, GitHub Actions runs the tests and deploys `site/`.
 - The site is marked `noindex`, so search engines leave it out. Visitors need the link.

@@ -26,6 +26,13 @@ to check titles before he buys.
    - With matches, show them with their shelves.
    - With no match, show a clear "Not in the library" message.
    - This page is the one to bookmark on the phone.
+   - It also takes an ISBN (added 20 Dec 2026, for the book fair): typed, or read from the
+     book's barcode with the phone's camera («امسح الباركود»). An ISBN finds only the same
+     edition, and not every book has one on file, so a miss says so and offers a title
+     search instead of "Not in the library". A 10-digit ISBN on file matches its 13-digit
+     form. The camera uses the browser's own `BarcodeDetector` where there is one (Chrome
+     on Android) and `site/js/ean.js`, a small EAN-13 reader, elsewhere (Safari on the
+     iPhone). Frames stay in the page; nothing is sent or kept.
 3. **Wishlist / قائمة الأمنيات**
    - Grouped by priority (High → Low).
    - Mark items that are bought and items flagged as already owned. Hide them by default, with a toggle to show them.
@@ -78,6 +85,18 @@ to check titles before he buys.
   - `lang="ar"` / `dir="rtl"` on `<html>`, switched by the language toggle.
 - **Performance:** with no build-time JS bundling, the first load should be
   under 300 KB excluding fonts.
+- **Offline** (added 20 Dec 2026, Nasser asked for it before the book fair, where the
+  signal is weak): `site/sw.js`, a service worker, keeps a copy of every site file (about
+  3 MB: the pages, the data and the fair maps) on the visitor's phone after one visit,
+  and serves the site from it, online or not. Covers in `site/covers/` and the web font
+  are kept as they are seen; covers linked from other sites are not, and a cover that
+  does not load is drawn instead. `scripts/stamp_sw.py` writes the file list and a
+  version (a hash of the files) into the deployed `sw.js`; the committed one stays
+  unstamped, so a local preview keeps nothing. A new deploy downloads in the background
+  and the page offers «حدِّث الصفحة». The footer says «يعمل دون اتصال» once the copy is
+  saved. `site/manifest.webmanifest` and `site/icons/` let a phone add the site to its
+  home screen; on an iPhone that also keeps the copy and the fair ticks from being
+  cleared after weeks without a visit.
 
 ## Update workflow (document it in README)
 

@@ -25,6 +25,8 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: The site's search keys match the build's
         run: node tests/normalize_parity.mjs
+      - name: The barcode reader reads drawn barcodes and never a wrong number
+        run: node tests/ean_decoder.mjs
 
   deploy:
     if: github.event_name != 'pull_request'
@@ -42,6 +44,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v5
+      - name: List the files the service worker keeps offline, with their version
+        run: python3 scripts/stamp_sw.py site
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site

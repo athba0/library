@@ -5,6 +5,8 @@
 import { startCovers } from './covers.js';
 import { data, load } from './data.js';
 import { formatDate, lang, setLang, t } from './i18n.js';
+import { offlineNote, startOffline } from './offline.js';
+import { drawnOnError } from './ui.js';
 import * as library from './views/library.js';
 import * as own from './views/own.js';
 import * as next from './views/next.js';
@@ -49,7 +51,13 @@ function drawChrome() {
     .map(([name, key]) => `<li><a href="#/${name}" data-route="${name}">${t(key)}</a></li>`)
     .join('');
 
-  document.querySelector('.site-footer').textContent = data.updated ? t('updated', formatDate(data.updated)) : '';
+  drawFooter();
+}
+
+// When the data was last built, and whether the site will open offline.
+function drawFooter() {
+  const parts = [data.updated ? t('updated', formatDate(data.updated)) : '', offlineNote()];
+  document.querySelector('.site-footer').textContent = parts.filter(Boolean).join(' · ');
 }
 
 function parseHash() {
@@ -88,6 +96,8 @@ function onNavigate() {
 }
 
 async function boot() {
+  startOffline(drawFooter);
+  drawnOnError(view);
   drawChrome();
   view.innerHTML = `<p class="status">${t('loading')}</p>`;
   try {
