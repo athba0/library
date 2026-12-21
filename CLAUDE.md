@@ -23,7 +23,8 @@ house rules.
   - 1,527 catalogue rows, 793 distinct authors, 143 publishers and 32 categories.
   - 30 rows have no category.
   - 158 rows carry a duplicate note.
-  - 103 wishlist rows (500 from 14 Dec 2026, 660 from 21 Dec 2026, see below).
+  - 103 wishlist rows (500 from 14 Dec 2026, 660 on 21 Dec 2026 and 655 once five repeats were
+    deleted the same day, see below).
 
 ## Catalogue sheet (`Catalogue`)
 
@@ -86,6 +87,10 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   Keep the mapping in one file.
 
 ## Wishlist sheet (`Wishlist`)
+
+Row numbers: on 21 Dec 2026 five repeated rows were deleted (354, 645, 647, 650 and 652, see
+below). Row numbers in these notes written before then are the old ones: every row after 354 is
+now one row higher up (row 505 is now 504), and rows after 645 up to five higher (664 is now 659).
 
 - Rows 1–3 are summary cells and a note. **Row 4 is the header** and data starts at row 5.
 - Columns: `Title`, `Author`, `Publisher`, `Priority` (High/Medium/Low),
@@ -217,10 +222,16 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   512, 547, 558, 629), priced at the Egyptian ratio although أثر is Saudi, went to × 14.2
   (2,270 → 5,400). «Estimated total»: 340,639. Lists: `wishlist/arabic/add20/old_fix_plan.json`
   and `fix_round2.json`.
-- Repeats found the same day (while making the Goodreads file): rows 645 «أولاد الغيتو - اسمي آدم»,
+- Repeats found the same day (while making the Goodreads file), deleted at Nasser's word: rows 645 «أولاد الغيتو - اسمي آدم»,
   647 «الحالة الحرجة للمدعو ك», 650 «دلشاد» and 652 «باهبل…» repeat rows 136, 285, 138 and 387
   (the check before adding them missed them), and row 354 «الوقائع الغريبة في اختفاء سعيد أبي
-  النحس المتشائل» (added 14 Dec) is row 35 «المتشائل». Left in the Sheet until Nasser decides.
+  النحس المتشائل» (added 14 Dec) is row 35 «المتشائل». The kept rows already held the same or more
+  evidence. «Still to buy» went from 660 to 655 and «Estimated total» to 338,059. The fair route was
+  re-run (`wishlist/arabic/add20/route4.py`: routes with the old numbers, which `edition_stands.json`
+  is keyed by, then renumbers): no stand emptied, so no other row's stand or stop changed; 529 books
+  on the route, 121 not at the fair, and the route page took today's prices too. `fair/fair_cols.csv`
+  now has 655 rows. The «Arabic Booker» exploration Sheet's «On the Wishlist (row N)» cells were
+  renumbered, and the four repeats now name the original rows (136, 285, 138, 386).
 
 
 ### Recommendation score and buying order (decided 15 Dec 2026)
