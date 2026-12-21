@@ -21,12 +21,22 @@ house rules.
   `site/data/*.json` is committed. GitHub Actions runs the tests and deploys `site/`.
 - Snapshot as of 13 Dec 2026:
   - 1,527 catalogue rows, 793 distinct authors, 143 publishers and 32 categories.
-  - 30 rows have no category.
+  - 30 rows have no category (filled on 21 Dec 2026, see «Catalogue clean-up» below).
   - 158 rows carry a duplicate note.
   - 103 wishlist rows (500 from 14 Dec 2026, 660 on 21 Dec 2026 and 655 once five repeats were
     deleted the same day, see below).
 
 ## Catalogue sheet (`Catalogue`)
+
+Catalogue clean-up (21 Dec 2026, Nasser asked for the pending items to be finished):
+- Titles: row 471 «تحت السحابة الفطرية» (the part after the colon repeated the author), row 1026
+  «أغنية من أجل ليا» (was «ليبا»; publisher تنمية للنشر والتوزيع added with `⚠ Check publisher`), row
+  1527 «نجيب محفوظ من البداية» (its first word had been unreadable).
+- Four anthologies whose Author held the translator (rows 1168, 1219, 1432, 1433) now read
+  «مجموعة مؤلفين», with the credit («ترجمة واختيار: علا ديوب» and so on) moved to Notes, as row 244 does.
+- The 30 rows with no category got one, from the categories of aseeralkotb's listing (the local dump)
+  and the book itself; the seven least certain (224, 333, 388, 514, 686, 700, 837) carry
+  `⚠ Check category` in Notes.
 
 Row 1 is the header. Data starts at row 2, one book (one physical volume) per row.
 
@@ -232,6 +242,20 @@ now one row higher up (row 505 is now 504), and rows after 645 up to five higher
   on the route, 121 not at the fair, and the route page took today's prices too. `fair/fair_cols.csv`
   now has 655 rows. The «Arabic Booker» exploration Sheet's «On the Wishlist (row N)» cells were
   renumbered, and the four repeats now name the original rows (136, 285, 138, 386).
+- Then Nasser had the pending items finished without being asked about small things (21 Dec 2026):
+  - Row 35 «المتشائل» took the deleted row 354's edition: دار الهلال, the store link and columns K–N,
+    80 EGP, stand N8.
+  - Rows 23, 25, 39, 70 and 73 (موت صغير, دفاتر الوراق, شقة الحرية, الساعة الخامسة والعشرون, مقدمة ابن
+    خلدون), all already in the catalogue, were ticked Bought: «Still to buy» 650, «Estimated total»
+    337,839.
+  - Row 53 «بقايا اليوم» goes to HBKU Press at K2 (Hall 3), which has another translation, «بقايا
+    النهار» (`K2 · Hall 3 · other edition: دار جامعة حمد بن خليفة للنشر`). K2 is a new stop, so the
+    route has 101 stops and every stop from K2 on moved up by one: column P was rewritten whole, and
+    so was «Fair picks»'s Route stop (its three K2 picks now have stop 57). K2's name is in `names.py`
+    and `site/data/fair.json`. Script: `wishlist/arabic/add20/route5.py`; `fair/fair_cols.csv` matches.
+  - `wishlist/arabic/add20/prefetch.py neelwafurat|wikipedia` looks up the wishes the 19 Dec export
+    lacks (rows 504–659 and row 35's new edition), so the first build after the next export finds
+    their links, covers and excerpts in the caches.
 
 
 ### Recommendation score and buying order (decided 15 Dec 2026)
@@ -282,7 +306,9 @@ a bilingual title keeps the part in the book's language, only the first author i
 rows and wishes already owned or repeated are left out. Exclusive shelf: `read` if ticked in the
 Read column, else `to-read` (no book was ticked on 21 Dec); custom shelves `owned` plus the
 category's English label (`arabic-fiction`), or `wishlist`. No Notes, prices or stands go in.
-Rerun it after a new export.
+Rerun it after a new export. Until then it applies the Sheet changes of 21 Dec 2026 that the 19 Dec
+export lacks (title, author, publisher and category fixes, Bought ticks, deleted repeats), each only
+while the export still holds the old value.
 
 ## Search normalization (must match the Sheet)
 
