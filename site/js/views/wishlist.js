@@ -50,8 +50,12 @@ function whyBlock(item) {
     lines.push(`<li>${esc(t('wish.readers'))}: <bdi>${esc(t('rating', item.readers.avg))}</bdi>
       <span class="muted">(${esc(t('ratings', item.readers.count))})</span></li>`);
   }
+  if (item.popular) {
+    const when = item.popular.checked ? formatDate(item.popular.checked) : '';
+    lines.push(`<li title="${esc(t('wish.popularTitle', when))}">${esc(t('wish.popular', item.popular.rank))}</li>`);
+  }
   if (item.points?.fit) lines.push(`<li>${esc(t('wish.fit'))}</li>`);
-  if (!item.evidence && !item.readers) lines.unshift(`<li class="muted">${esc(t('wish.noEvidence'))}</li>`);
+  if (!item.evidence && !item.readers && !item.popular) lines.unshift(`<li class="muted">${esc(t('wish.noEvidence'))}</li>`);
   return `<details class="about why"><summary>${esc(t('wish.why'))}</summary><ul>${lines.join('')}</ul></details>`;
 }
 
@@ -92,6 +96,8 @@ function wishItem(item, showPrices) {
 
   const meta = [];
   if (item.publisher && groupBy !== 'publisher') meta.push(`<span dir="auto">${esc(item.publisher)}</span>`);
+  if (item.pages) meta.push(`<span>${esc(t('pages', item.pages))}</span>`);
+  if (item.isbn) meta.push(`<span class="nowrap">${esc(t('isbn'))} <bdi>${esc(item.isbn)}</bdi></span>`);
   meta.push(...prices);
 
   const order = item.order ? `<span class="order" title="${esc(t('wish.orderTitle'))}">${esc(t('wish.order', item.order))}</span> ` : '';

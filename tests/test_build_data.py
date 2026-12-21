@@ -466,7 +466,7 @@ class BuildTest(unittest.TestCase):
         # No evidence at all: score 0, still ordered by priority.
         self.assertEqual((granddaughter["score"], granddaughter.get("evidence")), (0.0, None))
         # Too few ratings count for nothing; an author already in the library adds a point.
-        self.assertEqual(nietzsche["points"], {"prizes": 0, "readers": 0, "fit": 1.0})
+        self.assertEqual(nietzsche["points"], {"prizes": 0, "readers": 0, "fit": 1.0, "popularity": 0.0})
         self.assertNotIn("readers", nietzsche)
         # Order: High by score (death 3.0 > bell 2.2 from readers > granddaughter 0), then Medium,
         # then Low. Bought books get no number.
@@ -477,6 +477,43 @@ class BuildTest(unittest.TestCase):
         self.assertTrue(any("Something new" in w for w in report.warnings))
         doc["items"][0]["evidence"].append({"src": "x", "note": "y"})
         self.assertTrue(bd.audit({"books": []}, doc, {}))
+
+    def test_popularity_rank_at_neel_wa_furat(self):
+        wishlist = [
+            ("موت صغير", "محمد حسن علوان", "دار الساقي", "High", 1000, "New", False, None, "Arabic Booker 2017 winner"),
+            ("الحفيدة الأميركية", "إنعام كجه جي", "دار الجديد", "High", 649, "New", False, None, None),
+            ("ما وراء الخير والشر", "فريدريك نيتشه", None, "Medium", 450, "New", False, None, None),
+        ]
+        store = {
+            bd.edition_key("موت صغير", "محمد حسن علوان", "دار الساقي"):
+                {"id": "lbb1-1", "edition": True, "rank": 812, "isbn": "9786144259276", "pages": 592, "checked": "2026-12-20"},
+            bd.edition_key("الحفيدة الأميركية", "إنعام كجه جي", "دار الجديد"):
+                {"id": "lbb2-2", "edition": False, "rank": 4500, "isbn": "9786144259276", "pages": 200},
+            bd.edition_key("ما وراء الخير والشر", "فريدريك نيتشه", ""): {"id": "lbb3-3", "rank": 250000},
+        }
+        _, doc, _ = self.build(wishlist=wishlist, enrichment={"neelwafurat": store})
+        death, granddaughter, beyond = doc["items"]
+        self.assertEqual((death["points"]["popularity"], death["score"]), (1.5, 4.5))
+        self.assertEqual(death["popular"], {"rank": 812, "checked": "2026-12-20"})
+        self.assertEqual((granddaughter["points"]["popularity"], granddaughter["popular"]["rank"]), (1.0, 4500))
+        self.assertNotIn("popular", beyond)  # past 20,000 it earns nothing and is not shown
+        self.assertEqual(beyond["points"]["popularity"], 0.0)
+        # The wished edition's ISBN and pages are published; another edition's are not.
+        self.assertEqual((death["isbn"], death["pages"]), ("9786144259276", 592))
+        self.assertNotIn("isbn", granddaughter)
+        self.assertEqual(bd.audit({"books": []}, doc, {"showWishlistPrices": False}), [])
+        doc["items"][0]["popular"]["note"] = "x"
+        self.assertTrue(bd.audit({"books": []}, doc, {"showWishlistPrices": False}))
+        self.assertEqual([bd.popularity_points(r) for r in (None, 1, 1000, 1001, 5000, 20000, 20001)],
+                         [0.0, 1.5, 1.5, 1.0, 1.0, 0.5, 0.0])
+
+    def test_a_store_entry_found_by_hand_comes_first(self):
+        wish = bd.Wish(5, "بقايا اليوم", "كازو إيشيغورو", "High", None, False, None, "")
+        key = bd.edition_key(wish.title, wish.author, wish.publisher)
+        enrichment = {"neelwafurat": {key: {"id": "lbb9-9", "rank": 300, "checked": "2026-12-21"}},
+                      "neelwafurat-manual": {key: {"id": "lbb7-7", "edition": False}}}
+        entry = bd.store_entry(wish, enrichment)
+        self.assertEqual((entry["id"], entry["rank"], entry["rankChecked"]), ("lbb7-7", 300, "2026-12-21"))
 
     def test_volumes_under_one_title_get_no_edition_details(self):
         def book(row, title, vol, author="فيودور دوستويفسكي"):

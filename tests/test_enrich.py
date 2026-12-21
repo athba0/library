@@ -228,5 +228,70 @@ class StoreCardTest(unittest.TestCase):
         self.assertEqual(match["inStockElsewhere"]["id"], "a2")  # the cheapest edition in stock
 
 
+class ArchiveTest(unittest.TestCase):
+    """The lookup from Nasser's local copy of the store (enrich.py neelwafurat --archive)."""
+
+    def setUp(self):
+        import sqlite3
+        import tempfile
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "nwf.sqlite"
+        con = sqlite3.connect(self.path)
+        con.execute("CREATE TABLE listings (url, title, author, publisher, format, price, currency, cover_url, "
+                    "availability, isbn, isbn_norm, pages, rank, detail_fetched_at)")
+        con.execute("CREATE VIRTUAL TABLE listings_fts USING fts5(title)")
+        rows = [
+            ("https://www.neelwafurat.com/itempage.aspx?id=lbb1-11&search=books", "دلشاد ؛ سيرة الجوع والشبع",
+             "بشرى خلفان", "منشورات تكوين", "ورقي", 57.06, "QAR", "https://www.neelwafurat.com/images/a.jpg",
+             None, "978-9921-72377-9", "9789921723779", 576, 1942, "2026-12-20T10:00:00Z"),
+            ("https://www.neelwafurat.com/itempage.aspx?id=egb2-22&search=books", "دلشاد", "بشرى خلفان",
+             "دار الشروق", "ورقي", 40.0, "QAR", "https://www.neelwafurat.com/images/nopic.gif",
+             "نافـد (بإمكانك إضافته إلى عربة التسوق)", None, None, None, 800, "2026-12-21T10:00:00Z"),
+            ("https://www.neelwafurat.com/itempage.aspx?id=lbb3-33&search=books", "دلشاد", "كاتب آخر",
+             "دار أخرى", "ورقي", 10.0, "QAR", None, None, None, None, None, 5, "2026-12-21T10:00:00Z"),
+        ]
+        con.executemany("INSERT INTO listings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        con.execute("INSERT INTO listings_fts(rowid, title) SELECT rowid, title FROM listings")
+        con.commit()
+        con.close()
+        enrich._ARCHIVE.clear()
+        enrich._PREVIOUS.clear()
+        self.patch = mock.patch.object(enrich, "ARCHIVE", self.path)
+        self.patch.start()
+        enrich.archive_open(self.path)
+
+    def tearDown(self):
+        self.patch.stop()
+        enrich._ARCHIVE["con"].close()
+        enrich._ARCHIVE.clear()
+        self.dir.cleanup()
+
+    def test_same_edition_with_isbn_pages_and_the_works_best_rank(self):
+        book = bd.Book(0, "دلشاد: سيرة الجوع والشبع", "بشرى خلفان", "", "منشورات تكوين", "", "", "")
+        result = enrich.archive_lookup(book)
+        match = result["match"]
+        self.assertEqual((match["id"], match["edition"], match["isbn"], match["pages"]), ("lbb1-11", True, "9789921723779", 576))
+        self.assertEqual(match["rank"], 800)  # the work's best listing; another author's «دلشاد» is not it
+        self.assertEqual(result["checked"], "2026-12-21")
+        self.assertNotIn("seen", match)
+
+    def test_sold_out_wording_and_missing_cover(self):
+        self.assertEqual(enrich.archive_availability("نافـد (بإمكانك إضافته إلى عربة التسوق)"), "نافد")
+        self.assertEqual(enrich.archive_availability(None), "")
+        self.assertTrue(enrich.nwf_in_stock(enrich.archive_availability("يتوفر عادة في غضون أسبوعين")))
+        book = bd.Book(0, "دلشاد", "بشرى خلفان", "", "دار الشروق", "", "", "")
+        match = enrich.archive_lookup(book)["match"]
+        self.assertEqual((match["id"], match["availability"], match["cover"]), ("egb2-22", "نافد", None))
+        self.assertEqual(match["inStockElsewhere"]["id"], "lbb1-11")
+        self.assertEqual(match["otherCover"], "https://www.neelwafurat.com/images/a.jpg")
+
+    def test_an_earlier_store_match_is_kept_when_the_archive_has_none(self):
+        book = bd.Book(0, "كتاب غير موجود", "مؤلف ما", "", "دار ما", "", "", "")
+        old = {"title": book.title, "author": book.author, "publisher": book.publisher, "checked": "2026-12-19",
+               "match": {"id": "lbb9-99", "edition": True, "isbn": "9789953582399"}}
+        enrich._PREVIOUS[bd.edition_key(book.title, book.author, book.publisher)] = old
+        self.assertEqual(enrich.archive_lookup(book), {"checked": "2026-12-19", "match": old["match"]})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -274,6 +274,13 @@ breakdown and evidence under «لماذا؟», and the wishlist page explains it
   Wikipedia count (`WIKI_POINTS`: 20 or more languages 2, 10 or more 1.5, 5 or more 1, fewer 0.5);
 - readers, −1 to 3, only with 10 or more Open Library ratings:
   clamp((avg − 3.6) × 2.5, −1, 1.5) + 0.5 × min(log10(count), 3);
+- popularity at Neel wa Furat, up to 1.5 (added 21 Dec 2026, Nasser asked for it): the store's own
+  rank («المرتبة» on a book's page, 1 = its best seller), the best among the work's listings in
+  any of its four stores, from the local archive (below). Top 1,000 1.5, top 5,000 1, top 20,000
+  0.5 (`POPULARITY_POINTS`). It is sales at one store, not quality, but the one sign of readers
+  that Arabic books have. The site shows «رائج في نيل وفرات: المرتبة N» under «لماذا؟» for the
+  wishes it scores (`popular: {rank, checked}`). The total is capped at 10. On 21 Dec it moved
+  the buying order of nearly every wish;
 - fit, 1 point when the catalogue holds another book by the author. "The author" means
   the same person (`writers()` and `same_writer()`, 20 Dec 2026): first names agree (one
   long vowel may stand for another, ميشال / ميشيل, but none may be added, since محمد and
@@ -301,7 +308,7 @@ the original rows.
 Nasser asked for his books and wishlist in Goodreads' import format (the sample's 14 columns).
 `data/enrichment/goodreads/make_goodreads_csv.py` writes it from `data/library.xlsx`, the site's
 `books.json` (for looked-up ISBNs) and the store cache (wish ISBNs, same edition only), to
-`data/goodreads_import_<date>.csv` (gitignored). One line per work: copies and volumes are merged,
+`data/goodreads_import_<date>.csv` (gitignored; 1,369 of its books have an ISBN after the archive run). One line per work: copies and volumes are merged,
 a bilingual title keeps the part in the book's language, only the first author is kept, Unconfirmed
 rows and wishes already owned or repeated are left out. Exclusive shelf: `read` if ticked in the
 Read column, else `to-read` (no book was ticked on 21 Dec); custom shelves `owned` plus the
@@ -348,7 +355,8 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   badge removed (14 Dec 2026), and the audit rejects a `copies` field.
 - Wishlist: publish title, author, publisher, priority, the evidence from column I, the
   score and buying order computed from it, a Wikipedia excerpt, and whether Neel wa Furat
-  has no edition in stock (`availability`). Prices are hidden unless Nasser
+  has no edition in stock (`availability`). Since 21 Dec 2026 also the wished edition's own
+  ISBN and page count (as catalogue books have them) and the store's popularity rank. Prices are hidden unless Nasser
   turns them on (`config.showWishlistPrices`). **He turned them on (13 Dec 2026)**,
   so the estimated max price is published. Prices paid and totals never are, so the Book
   fair page shows each book's estimate but no sum per stand or hall. That page also
@@ -445,9 +453,10 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   in stock (Nasser asked for this, 19 Dec 2026). `store_status()` in `build_data.py`
   reads the store's wording, and `enrich.nwf_in_stock()` uses it too. When the wished
   edition is sold out but another is in stock, the store link goes to that one, with no
-  price and no tag. Bought and owned wishes get no tag. The 39 wishes Claude found by
-  hand are in `data/enrichment/neelwafurat-manual.json` (gitignored), which the build
-  uses when the store cache has nothing for a wish and `enrich.py` never rewrites.
+  price and no tag. Bought and owned wishes get no tag. The wishes Claude found by
+  hand (39, and row 35 «المتشائل» on 21 Dec 2026, listed under its full title) are in
+  `data/enrichment/neelwafurat-manual.json` (gitignored), which `enrich.py` never rewrites.
+  Since 21 Dec 2026 such an entry comes first (`store_entry()`), with the lookup's rank.
 - A publisher added to the Sheet changes the book's edition key, so it needs a new
   store lookup. Until then (and if that lookup finds nothing) the build falls back to
   the entry under the same work with no publisher, and uses only its link and cover,
@@ -485,6 +494,23 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
 - Every looked-up ISBN must pass `valid_isbn()`: the check digit adds up, and a 13-digit
   one starts 978 or 979 (the stores list shop barcodes such as 628… and 622… as ISBNs).
   An invalid one is skipped for the next source, and the audit rejects any invalid ISBN.
+- Neel wa Furat archive (21 Dec 2026): Nasser put his own copy of the whole store in `neel/`
+  (gitignored, 7.4 GB): `neel/data/nwf.sqlite`, 678,499 listings in its four stores (lb, eg, ae,
+  sa) with title, full author, translator, publisher, series, ISBN, pages, format, availability,
+  price and price history, the store's popularity rank, category and the blurbs, crawled 19–21 Dec
+  2026 by its own crawler (`neel/README.md`; Nasser runs it, Claude does not: it requests far
+  faster than the lookups here allow). `enrich.py neelwafurat --archive [--wishlist] [--refresh]`
+  answers from it in seconds, with no request to the store: the same cache file and match
+  rules, plus the work's best `rank`. A book the archive cannot match keeps the store lookup's
+  match; an edition a store lookup found (another title or spelling) is kept, with the rank; the
+  listing an earlier lookup chose stays chosen, so a book's link, pages and cover do not churn. A
+  book with no author needs the very same title there. `«؛»` counts as a subtitle colon in
+  `title_matches()` (the store writes «دلشاد ؛ سيرة الجوع والشبع»). The blurbs are publishers' and
+  the store's text: read them only to judge a book, never copy them out. The archive's prize
+  mentions (`award`) name a prize anywhere in a blurb, often the author's: leads, not evidence.
+  First run, 21 Dec 2026: 1,976 of 2,480 cached books matched (was 1,872), 1,200 with an ISBN
+  (1,057), 1,247 with a page count (1,128), and 1,627 with a rank; the catalogue gained 27 ISBNs
+  and 40 page counts, the wishlist 284 ISBNs and 337 page counts.
 - `scripts/enrich.py wikipedia` finds each work on Wikidata (label search, then
   Wikipedia's full-text search), keeps an item only if it has an author (P50) who
   passes `author_matches()`, a title that passes `title_matches()`, is not a film,

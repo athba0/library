@@ -67,10 +67,11 @@ def clean_excerpt(text: str) -> str:
     return _TEMPLATE_LEFTOVER.sub("", text)
 WISH_FIELDS = {"id", "title", "author", "publisher", "key", "priority", "price", "bought", "owned",
                "cover", "store", "storePrice", "availability", "order", "score", "points", "evidence", "readers", "about",
-               "fair"}
+               "fair", "popular", "isbn", "pages"}
 EVIDENCE_FIELDS = {"src", "year", "result", "rank", "langs"}
 READERS_FIELDS = {"avg", "count"}
-POINTS_FIELDS = {"prizes", "readers", "fit"}
+POINTS_FIELDS = {"prizes", "readers", "fit", "popularity"}
+POPULAR_FIELDS = {"rank", "checked"}
 WHY_HEADER = "Why recommended"  # Wishlist column I: the outside evidence for each row
 STORE_PRICE_FIELDS = {"amount", "currency", "checked"}
 AVAILABILITY_FIELDS = {"status", "checked"}
@@ -670,6 +671,20 @@ def store_status(availability: str) -> str | None:
     return "soldOut"
 
 
+def store_entry(wish: Wish, enrichment: dict) -> dict:
+    """The wish's Neel wa Furat entry. One Claude found by hand under another title or
+    spelling (19 Dec 2026; the lookup's match rules cannot keep those) comes first; the
+    lookup's own entry gives it the popularity rank when it has none."""
+    key = edition_key(wish.title, wish.author, wish.publisher)
+    looked_up = enrichment.get("neelwafurat", {}).get(key) or {}
+    by_hand = enrichment.get("neelwafurat-manual", {}).get(key) or {}
+    if not by_hand:
+        return looked_up
+    if looked_up.get("rank") and not by_hand.get("rank"):
+        return {**by_hand, "rank": looked_up["rank"], "rankChecked": looked_up.get("checked")}
+    return by_hand
+
+
 def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
     """Cover and Neel wa Furat link for a wishlist item (`enrich.py neelwafurat --wishlist`).
     The store's price is given only for the same edition (same publisher), with its
@@ -679,9 +694,7 @@ def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
     goes to the one in stock (title and author matter more than the edition). When no
     edition is in stock, `availability` says so («نافد»)."""
     key = edition_key(wish.title, wish.author, wish.publisher)
-    # Wishes Claude found by hand under another title or spelling (19 Dec 2026), which the
-    # lookup's match rules cannot keep.
-    entry = (enrichment.get("neelwafurat", {}).get(key) or enrichment.get("neelwafurat-manual", {}).get(key) or {})
+    entry = store_entry(wish, enrichment)
     asr = enrichment.get("aseeralkotb", {}).get(key) or {}
     out = {}
     cover = entry.get("cover") or local_cover(asr) or entry.get("otherCover")
@@ -694,6 +707,12 @@ def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
         return out  # another edition: no price, no tag
     if entry.get("id"):
         out["store"] = nwf_link(entry["id"])
+    if entry.get("edition"):
+        # The wished edition's own ISBN and page count (21 Dec 2026), as catalogue books get them.
+        if entry.get("isbn") and valid_isbn(str(entry["isbn"])):
+            out["isbn"] = str(entry["isbn"])
+        if isinstance(entry.get("pages"), int) and entry["pages"] > 0:
+            out["pages"] = entry["pages"]
     if status and entry.get("id"):
         out["availability"] = {"status": status, **({"checked": entry["checked"]} if entry.get("checked") else {})}
     if (config["showWishlistPrices"] and entry.get("edition") and entry.get("price")
@@ -743,6 +762,11 @@ PRIZE_CAP = 6        # prizes and lists together earn at most this
 MIN_READERS = 10     # fewer ratings than this say nothing
 RANKED_AWU = 3       # a numbered place in the Arab Writers Union list (its top ten) earns this
 WIKI_POINTS = ((20, 2.0), (10, 1.5), (5, 1.0), (0, 0.5))  # (at least this many Wikipedias, points)
+# Neel wa Furat's popularity rank («المرتبة» on a book's page; 1 is its best seller), the best
+# among the work's listings in any store, from Nasser's copy of the store (enrich.py neelwafurat
+# --archive). Nasser asked for it on 21 Dec 2026: Arabic books have no open readers' ratings, and
+# this is the one sign of how much they are read. It measures sales at one store, not quality.
+POPULARITY_POINTS = ((1000, 1.5), (5000, 1.0), (20000, 0.5))  # (rank at most, points)
 
 
 def parse_evidence(why: str, where: str, report: Report) -> tuple[list[dict], dict | None, float]:
@@ -785,7 +809,13 @@ def readers_points(readers: dict | None) -> float:
     return quality + min(math.log10(readers["count"]), 3) * 0.5
 
 
-def recommend(wishes: list[Wish], rows: list[Book], report: Report) -> dict[int, dict]:
+def popularity_points(rank: int | None) -> float:
+    if not rank or rank < 1:
+        return 0.0
+    return next((p for most, p in POPULARITY_POINTS if rank <= most), 0.0)
+
+
+def recommend(wishes: list[Wish], rows: list[Book], report: Report, enrichment: dict | None = None) -> dict[int, dict]:
     """Score each wish out of 10 and number the ones still wanted in buying order:
     High, then Medium, then Low; within each, the higher score first."""
     library_writers = list({p.key: p for b in rows for p in writers(b.author)}.values())
@@ -794,12 +824,20 @@ def recommend(wishes: list[Wish], rows: list[Book], report: Report) -> dict[int,
         evidence, readers, prizes = parse_evidence(w.why, f"{WISHLIST_SHEET} row {w.row}, column I", report)
         mine = writers(w.author)
         fit = 1.0 if any(same_writer(a, b) for a in mine for b in library_writers) else 0.0
-        points = {"prizes": round(prizes, 1), "readers": round(readers_points(readers), 1), "fit": fit}
-        rec = {"score": round(max(0.0, min(10.0, prizes + readers_points(readers) + fit)), 1), "points": points}
+        entry = store_entry(w, enrichment or {})
+        rank = entry.get("rank") if isinstance(entry.get("rank"), int) else None
+        popularity = popularity_points(rank)
+        points = {"prizes": round(prizes, 1), "readers": round(readers_points(readers), 1), "fit": fit,
+                  "popularity": popularity}
+        total = prizes + readers_points(readers) + fit + popularity
+        rec = {"score": round(max(0.0, min(10.0, total)), 1), "points": points}
         if evidence:
             rec["evidence"] = evidence
         if readers and readers["count"] >= MIN_READERS:
             rec["readers"] = readers
+        if popularity:
+            checked = entry.get("rankChecked") or entry.get("checked")
+            rec["popular"] = {"rank": rank, **({"checked": checked} if checked else {})}
         out[w.row] = rec
     return out
 
@@ -853,7 +891,7 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
 
     # Wishlist ----------------------------------------------------------------
     owned_index = [(title_words(b.title), surnames(b.author)) for b in rows]
-    recs = recommend(wishes, rows, report)
+    recs = recommend(wishes, rows, report, enrichment)
     items, disagreements = [], []
     for w in wishes:
         owned = owns(w, owned_index)
@@ -995,6 +1033,11 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
                 problems.append(f"Wishlist item {item.get('title')!r} has unexpected evidence: {ev!r}")
         if set(item.get("readers") or {}) - READERS_FIELDS or set(item.get("points") or {}) - POINTS_FIELDS:
             problems.append(f"Wishlist item {item.get('title')!r} has unexpected rating fields")
+        pop = item.get("popular")
+        if pop is not None and (not isinstance(pop, dict) or set(pop) - POPULAR_FIELDS or not isinstance(pop.get("rank"), int)):
+            problems.append(f"Wishlist item {item.get('title')!r} has an unexpected popularity rank: {pop!r}")
+        if "isbn" in item and not valid_isbn(str(item["isbn"])):
+            problems.append(f"Wishlist item {item.get('title')!r} has an invalid ISBN: {item['isbn']}")
         if NOT_A_PUBLISHER.search(item.get("publisher", "")):
             problems.append(f"Wishlist item {item.get('title')!r} publishes a remark as its publisher")
         av = item.get("availability")

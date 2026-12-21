@@ -3,6 +3,7 @@
 
     python3 scripts/enrich.py openlibrary   # rating, pages, cover from Open Library
     python3 scripts/enrich.py neelwafurat   # price, ISBN, pages, cover, link from Neel wa Furat
+    python3 scripts/enrich.py neelwafurat --archive   # the same, from Nasser's local copy of the store
     python3 scripts/enrich.py wikipedia     # a few lines from the book's Wikipedia article
 
 Each source keeps its own cache file (data/enrichment/<source>.json), so a run
@@ -120,7 +121,9 @@ def titles_agree(a: str, b: str) -> bool:
 def title_matches(ours: str, theirs: str, series: bool = False) -> bool:
     """Equal titles, or one inside the other covering 60% of it. When only one side has a
     subtitle after a colon, the parts before it must be equal. In a `series` (see
-    find_series) the part after the colon must match as well."""
+    find_series) the part after the colon must match as well. The store writes a subtitle
+    after «؛» as often as after a colon («دلشاد ؛ سيرة الجوع والشبع»), so «؛» counts as one."""
+    ours, theirs = ours.replace("؛", ":"), theirs.replace("؛", ":")
     if names_a_set(theirs) and not names_a_set(ours):
         return False
     if series and ":" in ours:
@@ -644,7 +647,23 @@ def neelwafurat_lookup(book: bd.Book) -> dict:
         # names, so ask once more for this book's own publisher.
         time.sleep(NWF_PAUSE)
         same = [c for c in search(f"{queries[0]} {publisher}") if bd.same_publisher(book.publisher, c["publisher"])]
-    # The same edition first; among its listings, one in stock.
+    match = nwf_choose(cards, same)
+    if same:
+        chosen_id = match["id"]
+        old = (_PREVIOUS.get(bd.edition_key(book.title, book.author, book.publisher)) or {}).get("match") or {}
+        kept = {k: old[k] for k in ("fullTitle", "isbn", "pages") if k in old}
+        if old.get("id") == chosen_id and kept:
+            match.update(kept)
+        else:
+            time.sleep(NWF_PAUSE)
+            match.update(nwf_item(chosen_id))
+    return {"match": match}
+
+
+def nwf_choose(cards: list[dict], same: list[dict]) -> dict:
+    """The listing to link: the same edition (`same`) first, and among its listings one in
+    stock; else any matching edition. Notes an edition in stock when the chosen one is not,
+    and another edition's cover when the chosen one has none."""
     if same:
         chosen = sorted(same, key=lambda c: (not nwf_in_stock(c["availability"]), c["price"] is None,
                                              c["cover"] is None))[0]
@@ -664,15 +683,132 @@ def neelwafurat_lookup(book: bd.Book) -> dict:
         other = next((c["cover"] for c in same + cards if c["cover"]), None)
         if other:
             match["otherCover"] = other
+    return match
+
+
+# --- Neel wa Furat from the local archive -----------------------------------------
+# Nasser's copy of the whole store (neel/, 21 Dec 2026; not in the repo): one row per listing
+# with the details a book page holds, plus the store's popularity rank («المرتبة»: 1 is its
+# best seller). It answers in milliseconds, so `--archive` sends no request to the store.
+# Its blurbs are publishers' and the store's text: never copied out of it.
+ARCHIVE = ROOT / "neel" / "data" / "nwf.sqlite"
+_ARCHIVE: dict = {}
+_ARCHIVE_COLS = ("url", "title", "author", "publisher", "format", "price", "currency", "cover_url",
+                 "availability", "isbn", "isbn_norm", "pages", "rank", "detail_fetched_at")
+
+
+def archive_head(title: str) -> str:
+    """An archive key: the normalized title before a colon or «؛»."""
+    return " ".join(bd.normalize(re.split(r"\s*[:؛;]\s*", bd._BRACKETS.sub("", title or ""))[0]).split())
+
+
+def archive_open(path: Path | None = None):
+    """The archive, read-only, with an index of its titles (built once per run). With no
+    path: the one already open, else the default."""
+    path = path or _ARCHIVE.get("path") or ARCHIVE
+    if _ARCHIVE.get("path") != path:
+        import sqlite3
+
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        index: dict[str, list[int]] = {}
+        for rowid, title in con.execute("SELECT rowid, title FROM listings"):
+            index.setdefault(archive_head(title), []).append(rowid)
+        _ARCHIVE.clear()
+        _ARCHIVE.update(path=path, con=con, index=index)
+    return _ARCHIVE["con"], _ARCHIVE["index"]
+
+
+def archive_availability(text: str | None) -> str:
+    """The book page's wording, as a result card would show it: «نافـد (بإمكانك …)» -> «نافد»."""
+    return re.split(r"\s*\(", (text or "").replace("ـ", ""))[0].strip()
+
+
+def archive_card(row: tuple) -> dict | None:
+    r = dict(zip(_ARCHIVE_COLS, row))
+    found_id = _CARD_ID.search(r["url"] or "")
+    if not found_id:
+        return None
+    cover = r["cover_url"]
+    isbn = r["isbn_norm"] if r["isbn_norm"] and bd.valid_isbn(r["isbn_norm"]) else (r["isbn"] or "").replace("-", "")
+    card = {"id": found_id.group(1), "title": r["title"] or "", "author": r["author"] or "",
+            "publisher": r["publisher"] or "", "binding": r["format"] or "",
+            "price": r["price"], "currency": r["currency"] if r["price"] else None,
+            "cover": cover if cover and not re.search(r"nopic|no_?(?:image|cover)", cover, re.I) else None,
+            "availability": archive_availability(r["availability"]),
+            "fullTitle": r["title"] or "", "rank": r["rank"], "seen": (r["detail_fetched_at"] or "")[:10]}
+    if isbn:
+        card["isbn"] = isbn
+    if r["pages"]:
+        card["pages"] = r["pages"]
+    return card
+
+
+def archive_search(book: bd.Book, path: Path | None = None) -> list[dict]:
+    """The archive's listings of the book: same title (by the lookup's rules) and author."""
+    con, index = archive_open(path)
+    series = in_series(book.title, book.author)
+    rowids = list(index.get(archive_head(book.title), []))
+    if not rowids:
+        # Their title may run on past ours without a colon: ask the full-text index for the
+        # first words, then let the title rule decide.
+        words = [w for w in re.findall(r"\w+", bd._BRACKETS.sub("", book.title).split(" / ")[0]) if len(w) > 1][:3]
+        if words:
+            query = "title : " + " ".join('"' + w + '"' for w in words)
+            try:
+                rowids = [r for (r,) in con.execute("SELECT rowid FROM listings_fts WHERE listings_fts MATCH ? LIMIT 300", (query,))]
+            except Exception:
+                rowids = []
+    if not rowids:
+        return []
+    marks = ",".join("?" * len(rowids))
+    rows = con.execute(f"SELECT {', '.join(_ARCHIVE_COLS)} FROM listings WHERE rowid IN ({marks})", rowids).fetchall()
+    cards = [c for c in map(archive_card, rows) if c]
+    if not book.author:
+        # With no author to confirm it, only the very same title will do: «شرح قانون العقوبات
+        # القطري» is not «شرح قانون العقوبات».
+        whole = clean_title(book.title, whole=True)
+        return [c for c in cards if clean_title(c["title"], whole=True) == whole]
+    return [c for c in cards if title_matches(book.title, c["title"], series) and author_matches(book.author, [c["author"]])]
+
+
+def archive_lookup(book: bd.Book) -> dict:
+    """neelwafurat_lookup's answer, read from the archive. A book the archive cannot match
+    keeps the match an earlier lookup on the store found."""
+    cards = archive_search(book)
+    old = _PREVIOUS.get(bd.edition_key(book.title, book.author, book.publisher)) or {}
+    kept = {k: v for k, v in old.items() if k not in ("title", "author", "publisher")}
+    if not cards:
+        return kept if old.get("match") else {"match": None}
+    ranks = [c["rank"] for c in cards if c.get("rank")]
+    rank = {"rank": min(ranks)} if ranks else {}  # the work's best-selling listing, any edition or store
+    same = [c for c in cards if bd.same_publisher(book.publisher, c["publisher"])]
+    if not same and (old.get("match") or {}).get("edition"):
+        # The store's own search found this edition and the archive does not (another title
+        # or spelling): keep that match, with the archive's rank.
+        return {**kept, "match": {**old["match"], **rank}}
+    before = old.get("match") or {}
+    kept_listing = [c for c in same if before.get("edition") and c["id"] == before.get("id")]
+    # The listing an earlier lookup chose for this edition stays chosen, so its link, page count
+    # and cover do not change under the book; another listing in stock is noted beside it.
+    if not same:
+        # Another edition: the one linked before stays first among equals (the sort is stable).
+        cards = sorted(cards, key=lambda c: c["id"] != before.get("id"))
+    chosen = nwf_choose(cards, kept_listing or same)
+    match = {k: v for k, v in chosen.items() if k not in ("rank", "seen", "isbn", "pages", "fullTitle")}
     if same:
-        old = (_PREVIOUS.get(bd.edition_key(book.title, book.author, book.publisher)) or {}).get("match") or {}
-        kept = {k: old[k] for k in ("fullTitle", "isbn", "pages") if k in old}
-        if old.get("id") == chosen["id"] and kept:
-            match.update(kept)
-        else:
-            time.sleep(NWF_PAUSE)
-            match.update(nwf_item(chosen["id"]))
-    return {"match": match}
+        match.update({k: chosen[k] for k in ("fullTitle", "isbn", "pages") if chosen.get(k)})
+    if before.get("id") == match["id"]:
+        # The same listing as before: keep the page count and cover read then (the search
+        # result's cover is the store's smaller image; the archive keeps the full-size one).
+        match.update({k: before[k] for k in ("pages", "cover") if before.get(k)})
+    if match.get("edition") and (before.get("id") == match["id"] or (
+            before.get("edition") and bd.same_publisher(before.get("publisher", ""), match["publisher"]))):
+        # The same edition: what its page gave before still holds where the archive has a gap.
+        match.update({k: before[k] for k in ("fullTitle", "isbn", "pages") if before.get(k) and not match.get(k)})
+    if not (match.get("cover") or match.get("otherCover")) and (before.get("cover") or before.get("otherCover")):
+        match["otherCover"] = before.get("cover") or before.get("otherCover")
+    match.update(rank)
+    return {"match": match, "checked": max(c["seen"] for c in cards) or time.strftime("%Y-%m-%d")}
 
 
 # Each source: how a book is keyed in its cache, the lookup, and the pause after it.
@@ -763,9 +899,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--retry", action="store_true",
                         help="look up again the cached books that have no match or no cover")
     parser.add_argument("--wishlist", action="store_true", help="look up the Wishlist's books instead")
+    parser.add_argument("--archive", nargs="?", type=Path, const=ARCHIVE, default=None,
+                        help="neelwafurat only: read Nasser's local copy of the store instead of the site")
     args = parser.parse_args(argv)
 
     key, lookup, pause, still_matches = SOURCES[args.source]
+    if args.archive:
+        if args.source != "neelwafurat":
+            parser.error("--archive works with neelwafurat only")
+        if not args.archive.exists():
+            parser.error(f"no archive at {args.archive}")
+        archive_open(args.archive)
+        lookup, pause = archive_lookup, 0.0
     books = catalogue_books(args.xlsx, key)  # also fills SERIES, which the title rules need
     if args.wishlist:
         books = wishlist_books(args.xlsx, key)
@@ -803,7 +948,7 @@ def main(argv: list[str] | None = None) -> int:
         cache[k] = {"title": book.title, "author": book.author, "publisher": book.publisher,
                     "checked": time.strftime("%Y-%m-%d"), **result}
         found += result["match"] is not None
-        if i % 25 == 0 or i == len(todo):
+        if i % (500 if pause == 0 else 25) == 0 or i == len(todo):
             save_cache(args.source, cache)
             print(f"  [{i}/{len(todo)}] {found} matched so far", flush=True)
         time.sleep(pause)
