@@ -202,9 +202,20 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   اللبنانية, عصير الكتب…) never matched and those Egyptian books were priced at the Lebanese
   ratio (× 14.2 instead of × 6.2). It now compares whole normalized words (so الأهلية, which is
   Jordanian, does not match الهلال). The 26 such rows among 505–644 were re-priced in the Sheet.
-  About 50 of the 14 Dec rows (108–504) carry the same error, but their price came from a median
-  over several editions; they were left as they are until Nasser decides
-  (`wishlist/arabic/add20/old_mispriced.json` lists them).
+- Nasser then had the 14 Dec rows re-priced too (21 Dec 2026). A publisher's name proved a poor
+  test: «دار الشروق للنشر والتوزيع» is also a publisher in Amman, «دار ومكتبة الهلال» is in Beirut,
+  أثر is Saudi, and many Egyptian houses were missing from the list. Neel wa Furat's item ids say
+  where the store stocks a book (`egb…` Egypt, `lbb…` Lebanon, `sab…`, `aeb…`), so the test is now
+  the wished edition's own listing (`egypt_listing()` in `pick_fns.py`; for a sold-out wished
+  edition, its own listing in the store cache, not the other edition in column K). Rows whose
+  publisher is plainly Egyptian and whose listing is `egb` were set to that listing's price × 6.2:
+  70 rows (69 of 108–504, plus 614 «جرافيت»), and row 642 «الشوقيات» (Beirut) went back to 700,
+  which the first fix had lowered. «Estimated total» went from 360,669 to 342,879. Not changed,
+  waiting for Nasser: 18 rows of 108–504 and row 576 that the store stocks from Egypt but whose
+  publisher is not known to be Egyptian (دار الألف كتاب, إبهار and others; صفحة سبعة is Saudi and
+  القلم العربي Syrian), and seven
+  أثر rows (206, 412, 510, 512, 547, 558, 629) priced at the Egyptian ratio although أثر is Saudi.
+  The plan and both lists: `wishlist/arabic/add20/old_fix_plan.json`.
 
 ### Recommendation score and buying order (decided 15 Dec 2026)
 
