@@ -67,7 +67,11 @@ def clean_excerpt(text: str) -> str:
     return _TEMPLATE_LEFTOVER.sub("", text)
 WISH_FIELDS = {"id", "title", "author", "publisher", "key", "priority", "price", "bought", "owned",
                "cover", "store", "storePrice", "availability", "order", "score", "points", "evidence", "readers", "about",
-               "fair", "popular", "isbn", "pages"}
+               "fair", "popular", "isbn", "pages", "weight"}
+WEIGHT_FIELDS = {"grams", "basis"}
+# What a wish's weight rests on: its own edition's page count, another edition's, or none
+# (a typical wish's weight, the middle of the others).
+WEIGHT_BASES = {"edition", "otherEdition", "typical"}
 EVIDENCE_FIELDS = {"src", "year", "result", "rank", "langs"}
 READERS_FIELDS = {"avg", "count"}
 POINTS_FIELDS = {"prizes", "readers", "fit", "popularity"}
@@ -723,6 +727,60 @@ def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
     return out
 
 
+# --- How much a wish weighs (21 Dec 2026, Nasser asked for a weight estimator) -------------
+# Neel wa Furat gives each edition's page size («حجم», in cm), binding, volumes and page count, but
+# not its weight; `enrich.py specs --wishlist` copies those from the archive. The formula was fitted
+# on the ~900 books in Nasser's aseeralkotb dump that carry a weight other than its default 400 g,
+# joined to the store by ISBN: a softcover weighs about 29 g plus 36 g per page for each square
+# metre of page (paper of about 72 g/m², two pages to a leaf). On books left out of the fit the
+# median error was 3% and 80% were within 12%; the total of 100 books was within about 3%.
+WEIGHT_COVER_G = 29        # per volume: cover, endpapers and glue
+WEIGHT_PAGE_G_M2 = 36      # per page, per m² of page
+WEIGHT_BOARDS_G_M2 = 3000  # a hard cover's boards per m² of page (about 90 g at 21×14), from the
+                           # board's weight; the dump holds too few hard covers to fit it
+WEIGHT_DEFAULT_AREA = 0.0294  # size unknown: 21×14, the commonest Arabic trade size
+# The store shows «24×17» for most of its listings, many of them not measured: books listed so
+# weigh, in the middle, like pages of 0.0356 m² (17×24 is 0.0408). «17×24» written the other way
+# round is a real size.
+WEIGHT_STORE_DEFAULT, WEIGHT_STORE_DEFAULT_AREA = "24×17", 0.0356
+_SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*[×xX*]\s*(\d+(?:\.\d+)?)")
+_HARD_COVER = re.compile(r"كرتوني|فني|hard|cased", re.I)  # «غلاف كرتوني», «غلاف فني»
+
+
+def page_area(size: str) -> float:
+    """A page's area in m², from the store's size in cm («21×14»)."""
+    size = str(size or "").strip()
+    if size == WEIGHT_STORE_DEFAULT:
+        return WEIGHT_STORE_DEFAULT_AREA
+    m = _SIZE.search(size)
+    if m:
+        a, b = float(m.group(1)), float(m.group(2))
+        if 8 <= a <= 60 and 8 <= b <= 60:
+            return a * b / 10_000
+    return WEIGHT_DEFAULT_AREA
+
+
+def estimate_grams(pages: int, size: str = "", binding: str = "", volumes: int = 1) -> int:
+    """A book's weight in grams, to the nearest 10. For a set, `pages` is all its volumes'."""
+    volumes = max(int(volumes or 1), 1)
+    area = page_area(size)
+    grams = volumes * WEIGHT_COVER_G + WEIGHT_PAGE_G_M2 * int(pages) * area
+    if _HARD_COVER.search(binding or ""):
+        grams += volumes * WEIGHT_BOARDS_G_M2 * area
+    return int(round(grams / 10) * 10)
+
+
+def wish_weight(wish: Wish, enrichment: dict) -> dict:
+    """{"weight": {grams, basis}} from the size and page count `enrich.py specs` found for the
+    wish's listing, or {} when there are none (the build then gives it a typical weight)."""
+    spec = enrichment.get("specs", {}).get(edition_key(wish.title, wish.author, wish.publisher)) or {}
+    if not isinstance(spec.get("pages"), int) or spec["pages"] <= 0:
+        return {}
+    basis = spec.get("basis") if spec.get("basis") in ("edition", "otherEdition") else "otherEdition"
+    grams = estimate_grams(spec["pages"], spec.get("size", ""), spec.get("binding", ""), spec.get("volumes") or 1)
+    return {"weight": {"grams": grams, "basis": basis}}
+
+
 # --- Why a wishlist book is recommended (see CLAUDE.md, "Recommendation score") --
 # Each piece of evidence in column I, as the Sheet words it, with the points it earns.
 # The points follow the ranking that picked the 397 books added on 14 Dec 2026.
@@ -907,6 +965,7 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         if config["showWishlistPrices"] and w.price is not None:
             item["price"] = w.price
         item.update(wish_store_details(w, enrichment, config))
+        item.update(wish_weight(w, enrichment))
         item.update(recs[w.row])
         wiki = enrichment.get("wikipedia", {}).get(lookup_key(w.title, w.author)) or {}
         if wiki.get("text") and wiki.get("url"):
@@ -919,6 +978,13 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         if w.fair:
             item["fair"] = w.fair
         items.append(item)
+
+    # A wish with no page count anywhere weighs what a typical wish does: the middle of the others.
+    known = sorted(i["weight"]["grams"] for i in items if "weight" in i)
+    typical = known[len(known) // 2] if known else None
+    if typical:
+        for item in items:
+            item.setdefault("weight", {"grams": typical, "basis": "typical"})
 
     # Each stop of the fair route is one stand.
     stop_stand = {}
@@ -965,6 +1031,13 @@ def build(xlsx_path: Path, config: dict, enrichment: dict | None = None) -> tupl
         f"{sum('evidence' in i for i in items)} with prize or list evidence, {sum('readers' in i for i in items)} "
         f"with readers' ratings, {sum('about' in i for i in items)} with a Wikipedia excerpt.",
     ]
+    if typical:
+        to_buy = [i for i in items if not i.get("bought") and not i.get("owned")]
+        bases = Counter(i["weight"]["basis"] for i in items)
+        report.lines.append(
+            f"  Weight: about {sum(i['weight']['grams'] for i in to_buy) / 1000:.0f} kg still to buy; "
+            f"{bases['edition']} wishes weighed from their edition's page count, {bases['otherEdition']} "
+            f"from another edition's, {bases['typical']} at a typical {typical} g.")
     if any("fair" in i for i in items):
         report.lines.append(
             f"  Fair route: {sum('stop' in i.get('fair', {}) for i in items)} wishes at {len(stop_stand)} stops, "
@@ -1038,6 +1111,11 @@ def audit(books_doc: dict, wishlist_doc: dict, config: dict, rows: list[Book] | 
             problems.append(f"Wishlist item {item.get('title')!r} has an unexpected popularity rank: {pop!r}")
         if "isbn" in item and not valid_isbn(str(item["isbn"])):
             problems.append(f"Wishlist item {item.get('title')!r} has an invalid ISBN: {item['isbn']}")
+        wt = item.get("weight")
+        if wt is not None and not (isinstance(wt, dict) and not set(wt) - WEIGHT_FIELDS
+                                   and isinstance(wt.get("grams"), int) and 0 < wt["grams"] < 200_000
+                                   and wt.get("basis") in WEIGHT_BASES):
+            problems.append(f"Wishlist item {item.get('title')!r} has an unexpected weight: {wt!r}")
         if NOT_A_PUBLISHER.search(item.get("publisher", "")):
             problems.append(f"Wishlist item {item.get('title')!r} publishes a remark as its publisher")
         av = item.get("availability")

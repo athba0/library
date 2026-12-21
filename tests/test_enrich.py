@@ -238,19 +238,19 @@ class ArchiveTest(unittest.TestCase):
         self.path = Path(self.dir.name) / "nwf.sqlite"
         con = sqlite3.connect(self.path)
         con.execute("CREATE TABLE listings (url, title, author, publisher, format, price, currency, cover_url, "
-                    "availability, isbn, isbn_norm, pages, rank, detail_fetched_at)")
+                    "availability, isbn, isbn_norm, pages, rank, detail_fetched_at, listing_id, size, volumes)")
         con.execute("CREATE VIRTUAL TABLE listings_fts USING fts5(title)")
         rows = [
             ("https://www.neelwafurat.com/itempage.aspx?id=lbb1-11&search=books", "دلشاد ؛ سيرة الجوع والشبع",
              "بشرى خلفان", "منشورات تكوين", "ورقي", 57.06, "QAR", "https://www.neelwafurat.com/images/a.jpg",
-             None, "978-9921-72377-9", "9789921723779", 576, 1942, "2026-12-20T10:00:00Z"),
+             None, "978-9921-72377-9", "9789921723779", 576, 1942, "2026-12-20T10:00:00Z", "lbb11", "21×14", 1),
             ("https://www.neelwafurat.com/itempage.aspx?id=egb2-22&search=books", "دلشاد", "بشرى خلفان",
              "دار الشروق", "ورقي", 40.0, "QAR", "https://www.neelwafurat.com/images/nopic.gif",
-             "نافـد (بإمكانك إضافته إلى عربة التسوق)", None, None, None, 800, "2026-12-21T10:00:00Z"),
+             "نافـد (بإمكانك إضافته إلى عربة التسوق)", None, None, None, 800, "2026-12-21T10:00:00Z", "egb22", "24×17", 1),
             ("https://www.neelwafurat.com/itempage.aspx?id=lbb3-33&search=books", "دلشاد", "كاتب آخر",
-             "دار أخرى", "ورقي", 10.0, "QAR", None, None, None, None, None, 5, "2026-12-21T10:00:00Z"),
+             "دار أخرى", "ورقي", 10.0, "QAR", None, None, None, None, None, 5, "2026-12-21T10:00:00Z", "lbb33", "", 1),
         ]
-        con.executemany("INSERT INTO listings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        con.executemany("INSERT INTO listings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         con.execute("INSERT INTO listings_fts(rowid, title) SELECT rowid, title FROM listings")
         con.commit()
         con.close()
@@ -262,6 +262,7 @@ class ArchiveTest(unittest.TestCase):
 
     def tearDown(self):
         self.patch.stop()
+        enrich._STORE.clear()
         enrich._ARCHIVE["con"].close()
         enrich._ARCHIVE.clear()
         self.dir.cleanup()
@@ -274,6 +275,28 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(match["rank"], 800)  # the work's best listing; another author's «دلشاد» is not it
         self.assertEqual(result["checked"], "2026-12-21")
         self.assertNotIn("seen", match)
+
+    def test_size_and_pages_for_the_weight(self):
+        self.assertEqual(enrich.listing_key("egb3255-5003254"), "egb5003254")
+        dilshad = bd.Book(0, "دلشاد", "بشرى خلفان", "", "دار الشروق", "", "", "")
+        key = bd.edition_key(dilshad.title, dilshad.author, dilshad.publisher)
+        # The wished edition's listing has no page count: the in-stock edition beside it gives one.
+        enrich._STORE.update({"neelwafurat": {key: {"id": "egb2-22", "edition": True,
+                                                    "inStockElsewhere": {"id": "lbb1-11"}}},
+                              "neelwafurat-manual": {}})
+        self.assertEqual(enrich.specs_lookup(dilshad)["match"],
+                         {"id": "lbb1-11", "size": "21×14", "binding": "ورقي", "volumes": 1, "pages": 576,
+                          "basis": "otherEdition"})
+        # The store page's page count stands in for the archive's missing one.
+        enrich._STORE["neelwafurat"][key] = {"id": "egb2-22", "edition": True, "pages": 300}
+        self.assertEqual(enrich.specs_lookup(dilshad)["match"]["pages"], 300)
+        self.assertEqual(enrich.specs_lookup(dilshad)["match"]["basis"], "edition")
+        # No store entry at all: the work's other editions in the archive.
+        enrich._STORE["neelwafurat"].clear()
+        match = enrich.specs_lookup(dilshad)["match"]
+        self.assertEqual((match["id"], match["pages"], match["basis"]), ("lbb1-11", 576, "otherEdition"))
+        nothing = bd.Book(0, "كتاب غير موجود", "مؤلف ما", "", "", "", "", "")
+        self.assertEqual(enrich.specs_lookup(nothing), {"match": None})
 
     def test_sold_out_wording_and_missing_cover(self):
         self.assertEqual(enrich.archive_availability("نافـد (بإمكانك إضافته إلى عربة التسوق)"), "نافد")

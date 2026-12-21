@@ -147,3 +147,53 @@ export function drawnOnError(root = document) {
     true,
   );
 }
+
+// Weights: each wish carries an estimate in grams (build_data.estimate_grams, from its edition's
+// page count, page size and binding). The bag size the totals are counted in is the visitor's
+// own, kept in this browser.
+const BAG_KEY = 'library.bagKg';
+const BAG_DEFAULT = 23;
+
+export function bagKg() {
+  try {
+    const kg = Number(localStorage.getItem(BAG_KEY));
+    if (kg >= 1 && kg <= 100) return kg;
+  } catch {
+    // no storage
+  }
+  return BAG_DEFAULT;
+}
+
+function setBagKg(kg) {
+  try {
+    localStorage.setItem(BAG_KEY, String(kg));
+  } catch {
+    // ignore: storage may be full or turned off
+  }
+}
+
+export const gramsOf = (items) => items.reduce((sum, item) => sum + (item.weight?.grams || 0), 0);
+export const bagsFor = (grams) => Math.ceil(grams / (bagKg() * 1000));
+
+export function weightTag(item) {
+  if (!item.weight) return '';
+  return `<span class="weight nowrap" title="${esc(t(`weight.basis.${item.weight.basis}`))}">${esc(t('weight.one', item.weight.grams))}</span>`;
+}
+
+// The bag-size field. `onChange` redraws the totals; the field itself is never redrawn, so
+// typing in it is not interrupted.
+export function bagField(id) {
+  return `<label class="bag-size" for="${esc(id)}">${esc(t('weight.bagLabel'))}
+    <input type="number" id="${esc(id)}" min="1" max="100" step="1" inputmode="numeric" value="${bagKg()}">
+    ${esc(t('weight.kgUnit'))}</label>`;
+}
+
+export function watchBagField(root, id, onChange) {
+  root.querySelector(`#${id}`)?.addEventListener('input', (e) => {
+    const kg = Number(e.target.value);
+    if (kg >= 1 && kg <= 100) {
+      setBagKg(kg);
+      onChange();
+    }
+  });
+}

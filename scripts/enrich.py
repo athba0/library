@@ -5,6 +5,7 @@
     python3 scripts/enrich.py neelwafurat   # price, ISBN, pages, cover, link from Neel wa Furat
     python3 scripts/enrich.py neelwafurat --archive   # the same, from Nasser's local copy of the store
     python3 scripts/enrich.py wikipedia     # a few lines from the book's Wikipedia article
+    python3 scripts/enrich.py specs --wishlist   # page size and binding, for the weight estimate
 
 Each source keeps its own cache file (data/enrichment/<source>.json), so a run
 can be stopped and resumed and never repeats a lookup. Open Library is looked up
@@ -811,6 +812,72 @@ def archive_lookup(book: bd.Book) -> dict:
     return {"match": match, "checked": max(c["seen"] for c in cards) or time.strftime("%Y-%m-%d")}
 
 
+# --- Page size, binding and volumes, for the weight estimate (21 Dec 2026) ----------------
+# build_data.estimate_grams() weighs a wish from its listing's page count, size («حجم»), binding
+# and volumes. `enrich.py specs --wishlist` copies them from the archive for the listing the site
+# links the wish to (build_data.store_entry: one found by hand first). A listing with no page count
+# gives way to the in-stock edition noted beside it, then to the work's other paper editions in the
+# archive (the middle page count; the wished publisher's first). It reads every book each run: it
+# takes seconds, and follows the store cache when a wish's listing changes.
+_EBOOK = re.compile(r"إلكتروني|epub|pdf", re.I)
+_STORE: dict = {}
+
+
+def listing_key(card_id: str) -> str:
+    """The archive's key for a store id: egb3255-5003254 -> egb5003254."""
+    m = re.match(r"([a-z]+)\d+-(\d+)$", card_id or "")
+    return m.group(1) + m.group(2) if m else ""
+
+
+def archive_specs(card_id: str) -> dict | None:
+    """The listing's size, binding, volumes and page count in the archive, or None."""
+    con, _ = archive_open()
+    row = con.execute("SELECT size, format, volumes, pages FROM listings WHERE listing_id = ?",
+                      (listing_key(card_id),)).fetchone()
+    if not row:
+        return None
+    size, binding, volumes, pages = row
+    return {"size": size or "", "binding": binding or "", "volumes": volumes or 1, "pages": pages or 0}
+
+
+def store_caches() -> dict:
+    """The store's two caches, as build_data.read_enrichment() gives them."""
+    if not _STORE:
+        for source in ("neelwafurat", "neelwafurat-manual"):
+            _STORE[source] = {k: {**v["match"], **({"checked": v["checked"]} if v.get("checked") else {})}
+                              for k, v in read_cache(source).items() if v.get("match")}
+    return _STORE
+
+
+def specs_lookup(book: bd.Book) -> dict:
+    entry = bd.store_entry(book, store_caches())
+    for n, card_id in enumerate([entry.get("id"), (entry.get("inStockElsewhere") or {}).get("id")]):
+        if not card_id:
+            continue
+        found = archive_specs(card_id)
+        if found is None and n == 0 and entry.get("pages"):
+            # Not in the archive, but the store's page gave a page count: the size is unknown.
+            found = {"size": "", "binding": entry.get("binding") or "", "volumes": 1, "pages": 0}
+        if found is None or _EBOOK.search(found["binding"]):
+            continue
+        pages = found["pages"] or (entry.get("pages") if n == 0 else 0)
+        if pages:
+            basis = "edition" if n == 0 and entry.get("edition") else "otherEdition"
+            return {"match": {"id": card_id, **found, "pages": int(pages), "basis": basis}}
+    editions = []
+    for card in archive_search(book):
+        found = archive_specs(card["id"])
+        if found and found["pages"] and not _EBOOK.search(found["binding"]):
+            editions.append((bd.same_publisher(book.publisher, card["publisher"]) if book.publisher else False,
+                             card["id"], found))
+    if not editions:
+        return {"match": None}
+    same = [e for e in editions if e[0]]
+    pool = sorted(same or editions, key=lambda e: (e[2]["pages"], e[1]))
+    _, card_id, found = pool[len(pool) // 2]
+    return {"match": {"id": card_id, **found, "basis": "edition" if same else "otherEdition"}}
+
+
 # Each source: how a book is keyed in its cache, the lookup, and the pause after it.
 SOURCES = {
     # source: (cache key, lookup, pause between books, does a cached match still pass the rules?)
@@ -828,6 +895,8 @@ SOURCES = {
     "neelwafurat": (lambda b: bd.edition_key(b.title, b.author, b.publisher), neelwafurat_lookup, NWF_PAUSE,
                     lambda e, m: truncated_title_matches(e["title"], m["title"], in_series(e["title"], e["author"]))
                     and author_matches(e["author"], [m["author"]])),
+    # Read from the archive only; every book is read again each run (see specs_lookup).
+    "specs": (lambda b: bd.edition_key(b.title, b.author, b.publisher), specs_lookup, 0.0, lambda e, m: True),
 }
 
 
@@ -900,17 +969,21 @@ def main(argv: list[str] | None = None) -> int:
                         help="look up again the cached books that have no match or no cover")
     parser.add_argument("--wishlist", action="store_true", help="look up the Wishlist's books instead")
     parser.add_argument("--archive", nargs="?", type=Path, const=ARCHIVE, default=None,
-                        help="neelwafurat only: read Nasser's local copy of the store instead of the site")
+                        help="neelwafurat and specs: read Nasser's local copy of the store instead of the site")
     args = parser.parse_args(argv)
 
     key, lookup, pause, still_matches = SOURCES[args.source]
+    if args.source == "specs":
+        args.archive = args.archive or ARCHIVE
+        args.refresh = True
     if args.archive:
-        if args.source != "neelwafurat":
-            parser.error("--archive works with neelwafurat only")
+        if args.source not in ("neelwafurat", "specs"):
+            parser.error("--archive works with neelwafurat and specs only")
         if not args.archive.exists():
             parser.error(f"no archive at {args.archive}")
         archive_open(args.archive)
-        lookup, pause = archive_lookup, 0.0
+        if args.source == "neelwafurat":
+            lookup, pause = archive_lookup, 0.0
     books = catalogue_books(args.xlsx, key)  # also fills SERIES, which the title rules need
     if args.wishlist:
         books = wishlist_books(args.xlsx, key)

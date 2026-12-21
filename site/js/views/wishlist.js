@@ -1,12 +1,13 @@
 // Wishlist: in the suggested buying order, or grouped by priority or by publisher.
-// Each book shows its score out of 10, the evidence behind it and, where Wikipedia
-// has an article, a short excerpt. The build computes score and order (see
+// Each book shows its score out of 10, the evidence behind it, its estimated weight and, where
+// Wikipedia has an article, a short excerpt. The weight line sums what is left to buy and counts
+// the bags it fills, at a bag size the visitor sets. The build computes score and order (see
 // build_data.recommend). Items already bought or already in the library are
 // hidden unless the visitor asks to see them.
 
 import { data } from '../data.js';
 import { formatDate, lang, money, t } from '../i18n.js';
-import { aboutBlock, esc } from '../ui.js';
+import { aboutBlock, bagField, bagsFor, esc, gramsOf, watchBagField, weightTag } from '../ui.js';
 
 const PRIORITIES = ['high', 'medium', 'low'];
 let showDone = false;
@@ -97,6 +98,7 @@ function wishItem(item, showPrices) {
   const meta = [];
   if (item.publisher && groupBy !== 'publisher') meta.push(`<span dir="auto">${esc(item.publisher)}</span>`);
   if (item.pages) meta.push(`<span>${esc(t('pages', item.pages))}</span>`);
+  if (item.weight) meta.push(weightTag(item));
   if (item.isbn) meta.push(`<span class="nowrap">${esc(t('isbn'))} <bdi>${esc(item.isbn)}</bdi></span>`);
   meta.push(...prices);
 
@@ -163,15 +165,32 @@ export function render(view) {
       ${doneCount ? `<label class="toggle"><input type="checkbox" id="show-done" ${showDone ? 'checked' : ''}>
         ${esc(t('wish.showDone', doneCount))}</label>` : ''}
     </div>
+    <div class="weight-box">
+      <p><strong>${esc(t('weight.title'))}:</strong> <span class="weight-text"></span> ${bagField('bag-kg')}</p>
+      <p class="hint weight-note"></p>
+    </div>
     <div class="wish-groups"></div>`;
 
   const box = view.querySelector('.wish-groups');
+  const drawWeight = () => {
+    const left = data.wishlist.filter((i) => !isDone(i));
+    const grams = gramsOf(left);
+    const typical = left.filter((i) => i.weight?.basis === 'typical');
+    view.querySelector('.weight-box').hidden = !grams;
+    view.querySelector('.weight-text').textContent = t('weight.left', left.length, grams, bagsFor(grams));
+    view.querySelector('.weight-note').textContent =
+      `${t('weight.note')}${typical.length ? ` ${t('weight.typicalNote', typical.length, typical[0].weight.grams)}` : ''}`;
+  };
+  const groupCount = (items) => {
+    const grams = gramsOf(items.filter((i) => !isDone(i)));
+    return `${t('books', items.length)}${grams ? ` · ${t('weight.total', grams)}` : ''}`;
+  };
   const draw = () => {
     const items = data.wishlist.filter((i) => showDone || !isDone(i));
     const html = groups(items)
       .filter((g) => g.items.length)
       .map((g) => `<section class="wish-group ${g.cls}">
-        ${g.heading ? `<h2>${g.heading} <span class="muted">(${esc(t('books', g.items.length))})</span></h2>` : ''}
+        ${g.heading ? `<h2>${g.heading} <span class="muted">(${esc(groupCount(g.items))})</span></h2>` : ''}
         <ol class="results">${g.items.map((i) => wishItem(i, showPrices)).join('')}</ol>
       </section>`)
       .join('');
@@ -186,5 +205,7 @@ export function render(view) {
     groupBy = e.target.value;
     draw();
   });
+  watchBagField(view, 'bag-kg', drawWeight);
+  drawWeight();
   draw();
 }

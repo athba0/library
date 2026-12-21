@@ -38,12 +38,18 @@ to check titles before he buys.
    - Mark items that are bought and items flagged as already owned. Hide them by default, with a toggle to show them.
    - Prices stay hidden unless `config.showWishlistPrices` is true.
    - A short intro line for gift-givers.
+   - Weight (added 21 Dec 2026): each book shows its estimated weight («نحو 380 غ», with
+     what it rests on in a tooltip), group headings show their weight, and a line above the
+     list sums what is left to buy and counts the bags it fills at a bag size the visitor
+     sets (23 kg until changed, remembered in the browser).
 4. **Book fair / المعرض** (added 19 Dec 2026)
    - A walking route through the Cairo book fair to collect the wishlist: one stop per
      publisher's stand, numbered in walking order, hall by hall (`#/fair/3` opens hall 3).
    - Each hall's map with its stands outlined and numbered; tap a number to see that
      stand's books. Each book shows its priority, the other edition to buy where the route
-     uses one, and its estimate when prices are on. No totals.
+     uses one, its estimate when prices are on, and its weight. No price totals; weight
+     totals per stop, per hall, for the books not at the fair, for what is left on the route
+     (with the bags it fills, at the wishlist page's bag size) and for the ticked books.
    - Tick boxes for what has been bought, kept in the visitor's browser only.
    - A priority filter (High / Medium / Low, remembered in the browser): hidden books' stops
      drop out and the path joins the stops that are left.

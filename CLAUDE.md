@@ -359,10 +359,12 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
 - Wishlist: publish title, author, publisher, priority, the evidence from column I, the
   score and buying order computed from it, a Wikipedia excerpt, and whether Neel wa Furat
   has no edition in stock (`availability`). Since 21 Dec 2026 also the wished edition's own
-  ISBN and page count (as catalogue books have them) and the store's popularity rank. Prices are hidden unless Nasser
+  ISBN and page count (as catalogue books have them) and the store's popularity rank, and each
+  wish's estimated weight (`weight: {grams, basis}`, see «Weight estimate» below). Prices are hidden unless Nasser
   turns them on (`config.showWishlistPrices`). **He turned them on (13 Dec 2026)**,
   so the estimated max price is published. Prices paid and totals never are, so the Book
-  fair page shows each book's estimate but no sum per stand or hall. That page also
+  fair page shows each book's estimate but no sum per stand or hall. Weight sums are not money and
+  are shown (per stop, hall and group, and what is left to buy). That page also
   publishes each wish's fair stand and stop; visitors' ticks stay in their own browser.
 - Wishlist covers and store prices (decided 15 Dec 2026): each item gets a cover and a
   Neel wa Furat link (`enrich.py neelwafurat --wishlist`). The store's price is shown
@@ -514,6 +516,21 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   First run, 21 Dec 2026: 1,976 of 2,480 cached books matched (was 1,872), 1,200 with an ISBN
   (1,057), 1,247 with a page count (1,128), and 1,627 with a rank; the catalogue gained 27 ISBNs
   and 40 page counts, the wishlist 284 ISBNs and 337 page counts.
+- Weight estimate (21 Dec 2026, Nasser asked for a weight estimator for the wishlist). The store
+  lists an edition's page size («حجم»), binding, volumes and page count but no weight.
+  `enrich.py specs --wishlist` (archive only, every book each run, seconds) copies those for the
+  listing the site links each wish to (`store_entry()`, so a hand-found one first); with no page
+  count there, the in-stock edition beside it, then the middle page count of the work's other
+  paper editions in the archive (`basis: otherEdition`). `estimate_grams()` in `build_data.py`
+  turns them into grams: 29 g a volume plus 36 g per page per m² of page, plus about 3 kg per m²
+  for a hard cover («غلاف كرتوني» or «فني»); a listing sized «24×17», the store's catch-all, counts
+  as 0.0356 m². The formula was fitted on the ~900 records in the aseeralkotb dump whose weight is
+  not its default 400 g (98% are), joined to the archive by ISBN: hold-out error 3% in the median,
+  80% within 12%, and about 3% on the total of 100 books. Those weights only fitted the formula;
+  none is published. A wish with no page count anywhere gets the middle wish's weight
+  (`basis: typical`), and the pages say how many. 21 Dec 2026: 514 wishes weighed from their own
+  edition, 83 from another, 58 typical (360 g); the 650 still to buy came to about 282 kg (229 kg
+  on the fair route, 53 kg not at the fair). Run `specs` after the store lookups and before the build.
 - `scripts/enrich.py wikipedia` finds each work on Wikidata (label search, then
   Wikipedia's full-text search), keeps an item only if it has an author (P50) who
   passes `author_matches()`, a title that passes `title_matches()`, is not a film,

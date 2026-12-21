@@ -812,3 +812,16 @@ html.scanning { overflow: hidden; }
 @media (forced-colors: active) {
   .fair-pin circle, .stop-no { forced-color-adjust: none; }
 }
+
+/* Weight estimate (ui.js bagField; wishlist and fair pages) */
+.weight-box { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 0.6rem 0.9rem; margin-block: 0.75rem; }
+.weight-box p { margin: 0; }
+.weight-box .hint { margin-block: 0.35rem 0; }
+.weight-box .hint:empty { display: none; }
+.bag-size { display: inline-flex; align-items: center; gap: 0.4rem; margin-inline-start: 0.4rem; white-space: nowrap; }
+.bag-size input {
+  inline-size: 4.5em; min-block-size: 2.25rem; padding: 0.2rem 0.4rem; font: inherit; color: var(--text);
+  background: var(--surface); border: 1px solid var(--muted); border-radius: 0.35rem;
+}
+.book-meta .weight, .fair-book .weight { color: var(--muted); }
+.fair-book .weight { font-size: 0.85rem; }

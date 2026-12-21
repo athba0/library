@@ -507,6 +507,44 @@ class BuildTest(unittest.TestCase):
         self.assertEqual([bd.popularity_points(r) for r in (None, 1, 1000, 1001, 5000, 20000, 20001)],
                          [0.0, 1.5, 1.5, 1.0, 1.0, 0.5, 0.0])
 
+    def test_weight_estimate(self):
+        # A 300-page 21×14 softcover: 29 g of cover and 36 g per page per m² of page.
+        self.assertEqual(bd.estimate_grams(300, "21×14", "ورقي غلاف عادي"), 350)
+        self.assertEqual(bd.estimate_grams(300, "21×14", "ورقي غلاف كرتوني"), 430)  # boards add about 90 g
+        self.assertEqual(bd.estimate_grams(300, ""), 350)  # size unknown: 21×14
+        self.assertEqual(bd.estimate_grams(300, "24×17"), 410)  # the store's catch-all size
+        self.assertEqual(bd.estimate_grams(300, "17×24"), 470)  # a real 17×24
+        self.assertEqual(bd.estimate_grams(600, "21×14", "", 2), 690)  # a set: a cover per volume
+        self.assertEqual(bd.page_area("3×4"), bd.WEIGHT_DEFAULT_AREA)  # not a book's size
+
+        wishlist = [
+            ("موت صغير", "محمد حسن علوان", "دار الساقي", "High", 1000, "New", False, None, None),
+            ("الحفيدة الأميركية", "إنعام كجه جي", "دار الجديد", "High", 649, "New", False, None, None),
+            ("ما وراء الخير والشر", "فريدريك نيتشه", None, "Medium", 450, "New", False, None, None),
+            ("كتاب بلا صفحات", "مؤلف ما", None, "Low", 100, "New", False, None, None),
+        ]
+        specs = {
+            bd.edition_key("موت صغير", "محمد حسن علوان", "دار الساقي"):
+                {"id": "lbb1-1", "pages": 592, "size": "21×14", "binding": "ورقي غلاف عادي", "volumes": 1, "basis": "edition"},
+            bd.edition_key("الحفيدة الأميركية", "إنعام كجه جي", "دار الجديد"):
+                {"id": "lbb2-2", "pages": 200, "size": "20×14", "binding": "ورقي غلاف عادي", "volumes": 1, "basis": "otherEdition"},
+            bd.edition_key("ما وراء الخير والشر", "فريدريك نيتشه", ""):
+                {"id": "lbb3-3", "pages": 300, "size": "24×17", "binding": "ورقي غلاف فني", "volumes": 1, "basis": "edition"},
+        }
+        _, doc, report = self.build(wishlist=wishlist, enrichment={"specs": specs})
+        death, granddaughter, beyond, unknown = doc["items"]
+        self.assertEqual(death["weight"], {"grams": 660, "basis": "edition"})
+        self.assertEqual(granddaughter["weight"], {"grams": 230, "basis": "otherEdition"})
+        self.assertEqual(beyond["weight"], {"grams": 520, "basis": "edition"})  # «غلاف فني» is a hard cover
+        # No page count anywhere: the middle of the others' weights, marked as such.
+        self.assertEqual(unknown["weight"], {"grams": 520, "basis": "typical"})
+        self.assertIn("1 at a typical 520 g", "\n".join(report.lines))
+        self.assertEqual(bd.audit({"books": []}, doc, {"showWishlistPrices": True}), [])
+        for bad in ({"grams": 520.5, "basis": "edition"}, {"grams": 520, "basis": "guess"},
+                    {"grams": 520, "basis": "edition", "note": "x"}):
+            death["weight"] = bad
+            self.assertTrue(bd.audit({"books": []}, doc, {"showWishlistPrices": True}), bad)
+
     def test_a_store_entry_found_by_hand_comes_first(self):
         wish = bd.Wish(5, "بقايا اليوم", "كازو إيشيغورو", "High", None, False, None, "")
         key = bd.edition_key(wish.title, wish.author, wish.publisher)

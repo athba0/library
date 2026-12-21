@@ -4,12 +4,14 @@
 // in the PDF points of the fair's own plans, and the stands' names.
 //   #/fair      the first hall with a stop
 //   #/fair/3    hall 3
-// Ticks are the visitor's own, kept in this browser only.
+// Ticks are the visitor's own, kept in this browser only. The weight line sums what is left on
+// the route (at the priorities shown) and what the ticked books weigh, in bags of a size the
+// visitor sets (ui.js bagField).
 
 import { data, loadFair } from '../data.js';
 import { formatDate, lang, t } from '../i18n.js';
 import { matches, normalize, queryTokens } from '../normalize.js';
-import { esc } from '../ui.js';
+import { bagField, bagsFor, esc, gramsOf, watchBagField, weightTag } from '../ui.js';
 
 const STORAGE_KEY = 'library.fair';
 const PRIORITIES = ['high', 'medium', 'low'];
@@ -88,7 +90,8 @@ function bookRow(item) {
   if (item.fair.edition) tags.push(`<span class="chip edition" dir="auto">${esc(t('fair.otherEdition', item.fair.edition))}</span>`);
   if (item.bought) tags.push(`<span class="status-tag">${esc(t('wish.bought'))}</span>`);
   else if (item.availability) tags.push(`<span class="status-tag sold-out">${esc(t('fair.soldOutOnline'))}</span>`);
-  const price = showPrices && item.price != null ? `<span class="price">${esc(t('wish.price', item.price))}</span>` : '';
+  const price = (showPrices && item.price != null ? `<span class="price">${esc(t('wish.price', item.price))}</span>` : '')
+    + weightTag(item);
   const locked = item.bought || item.owned;
   return `<li class="${isDone(item) ? 'done' : ''}" data-id="${esc(item.id)}">
     <label>
@@ -109,7 +112,7 @@ function stopCard(stop) {
     <h3><span class="stop-no" aria-label="${esc(t('fair.stop', stop.n))}">${stop.n}</span>
       <bdi class="stand-code">${esc(stop.stand)}</bdi>
       <span dir="auto">${esc(standName(stop))}</span></h3>
-    <p class="muted">${esc(t('books', stop.items.length))}${stand.shared ? ` · ${esc(t('fair.shared'))} <span dir="auto">${esc(stand.shared)}</span>` : ''}</p>
+    <p class="muted">${esc(t('books', stop.items.length))} · ${esc(t('weight.total', gramsOf(stop.items)))}${stand.shared ? ` · ${esc(t('fair.shared'))} <span dir="auto">${esc(stand.shared)}</span>` : ''}</p>
     ${stop.ask ? `<p class="fair-ask">${esc(t('fair.ask'))}${stand.ask ? `: <span dir="auto">${esc(stand.ask)}</span>` : ''}</p>` : ''}
     <ul class="fair-books">${stop.items.map(bookRow).join('')}</ul>
   </article>`;
@@ -150,7 +153,8 @@ function hallView(h, stops) {
   return `<div class="fair-hall">
     <div class="fair-map">
       <h2>${esc(t('fair.hall', h.hall))}</h2>
-      <p class="muted">${esc(t('fair.stops', stops.length))} · ${esc(t('books', items.length))} · ${esc(counts.join(' · '))}</p>
+      <p class="muted">${esc(t('fair.stops', stops.length))} · ${esc(t('books', items.length))} · ${esc(counts.join(' · '))}
+        · ${esc(t('weight.total', gramsOf(items)))}</p>
       <div class="fair-scroller">${mapSvg(h, stops)}</div>
       <button type="button" class="link-button fair-zoom" aria-pressed="false">${esc(t('fair.zoomIn'))}</button>
     </div>
@@ -192,7 +196,7 @@ function absentView() {
   }
   const counts = PRIORITIES.filter((p) => shown.has(p)).map((p) => `${t(`fair.pri.${p}`)} ${items.filter((i) => i.priority === p).length}`);
   return `<h2>${esc(t('fair.absentTitle', items.length))}</h2>
-    <p class="muted">${esc(counts.join(' · '))}</p>
+    <p class="muted">${esc(counts.join(' · '))} · ${esc(t('weight.total', gramsOf(items)))}</p>
     <p class="hint">${esc(t('fair.absentIntro'))}</p>
     <div class="fair-absent-groups">${[...groups]
       .sort(([a, x], [b, y]) => (!a) - (!b) || y.length - x.length)
@@ -204,8 +208,21 @@ function absentView() {
           <span class="book-by" dir="auto">${esc(i.author || '')}</span></li>`).join('')}</ul></div>`).join('')}</div>`;
 }
 
+// What is left on the route at the priorities shown, and what the ticked books weigh (books
+// bought or owned before the fair are not in the bags).
+function drawWeight() {
+  if (!root || !map) return;
+  const left = routeStops().flatMap((s) => s.items).filter((i) => !isDone(i));
+  const carried = data.wishlist.filter((i) => ticks.has(i.id) && !i.bought && !i.owned);
+  const grams = gramsOf(left);
+  root.querySelector('.fair-weight').hidden = !left.length && !carried.length;
+  root.querySelector('.fair-weight .weight-text').textContent = t('weight.fairLeft', left.length, grams, bagsFor(grams));
+  root.querySelector('.weight-carried').textContent = carried.length ? t('weight.carried', carried.length, gramsOf(carried)) : '';
+}
+
 function draw() {
   if (!root || !map) return;
+  drawWeight();
   const everything = routeStops(true).flatMap((s) => s.items);
   root.querySelector('.fair-filter').innerHTML = `<span id="fair-pri-label">${esc(t('fair.priority'))}</span>
     ${PRIORITIES.map((p) => `<button type="button" class="pri-toggle pri-${p}" data-pri="${p}" aria-pressed="${shown.has(p)}">
@@ -263,6 +280,10 @@ export function render(view, param) {
     <h1>${esc(t('fair.title'))}</h1>
     <p class="intro fair-intro"></p>
     <p class="hint fair-summary"></p>
+    <div class="weight-box fair-weight">
+      <p><strong>${esc(t('weight.title'))}:</strong> <span class="weight-text"></span> ${bagField('fair-bag-kg')}</p>
+      <p class="hint weight-carried"></p>
+    </div>
     <div class="search">
       <label for="fair-q" class="visually-hidden">${esc(t('fair.search'))}</label>
       <input id="fair-q" type="search" autocomplete="off" spellcheck="false" dir="auto"
@@ -273,7 +294,8 @@ export function render(view, param) {
     <p class="hint fair-none"></p>
     <div class="fair-body"><p class="status">${esc(t('loading'))}</p></div>
     <section class="fair-absent"></section>
-    <p class="hint">${esc(t('fair.ticksNote'))}</p>`;
+    <p class="hint">${esc(t('fair.ticksNote'))}</p>
+    <p class="hint">${esc(t('weight.note'))}</p>`;
 
   loadFair().then((loaded) => {
     if (root !== view) return;
@@ -285,6 +307,7 @@ export function render(view, param) {
     if (root === view) view.querySelector('.fair-body').innerHTML = `<p class="status error">${esc(t('loadError'))}</p>`;
   });
 
+  watchBagField(view, 'fair-bag-kg', drawWeight);
   view.querySelector('#fair-q').addEventListener('input', (e) => {
     query = e.target.value;
     draw();

@@ -6,6 +6,9 @@ export let lang = localStorage.getItem(STORAGE_KEY) === 'en' ? 'en' : 'ar';
 const numbers = new Intl.NumberFormat('en-US');
 export const fmt = (n) => numbers.format(n);
 
+// A weight in kilos: one decimal under 10 kg, whole kilos above.
+const kilos = (grams) => (grams < 10000 ? fmt(Math.round(grams / 100) / 10) : fmt(Math.round(grams / 1000)));
+
 const arPlural = new Intl.PluralRules('ar');
 
 function arCount(n, forms) {
@@ -167,6 +170,20 @@ const S = {
     'wish.result.longlist': 'القائمة الطويلة',
     'wish.rank': (n) => `المرتبة ${fmt(n)}`,
     'wish.langs': (n) => `بـ${fmt(n)} لغة`,
+    'weight.one': (g) => (g < 1000 ? `نحو ${fmt(g)} غ` : `نحو ${kilos(g)} كغ`),
+    'weight.total': (g) => S.ar['weight.one'](g),
+    'weight.bags': (n) => arCount(n, ['لا حقائب', 'حقيبة واحدة', 'حقيبتان', 'حقائب', 'حقيبة', 'حقيبة']),
+    'weight.bagLabel': 'سعة الحقيبة',
+    'weight.kgUnit': 'كغ',
+    'weight.title': 'الوزن التقديري',
+    'weight.left': (n, g, bags) => `ما بقي للشراء (${S.ar.books(n)}) يزن ${S.ar['weight.total'](g)}: ${S.ar['weight.bags'](bags)} على الأقل.`,
+    'weight.fairLeft': (n, g, bags) => `ما بقي على المسار (${S.ar.books(n)}) يزن ${S.ar['weight.total'](g)}: ${S.ar['weight.bags'](bags)} على الأقل.`,
+    'weight.carried': (n, g) => `في حقائبك الآن ما علّمت عليه: ${S.ar.books(n)}، ${S.ar['weight.total'](g)}.`,
+    'weight.note': 'يُقدَّر وزن كل كتاب من عدد صفحات طبعته ومقاس صفحتها وتجليدها كما يذكرها نيل وفرات، بمعادلة ضُبطت على كتب معروفة الوزن. قد يخطئ في الكتاب الواحد بنحو 10٪، وفي مجموع كتب كثيرة بأقل.',
+    'weight.typicalNote': (n, g) => `${S.ar.books(n)} بلا عدد صفحات: لكلٍّ منها وزن كتاب نموذجي (${S.ar['weight.one'](g)}).`,
+    'weight.basis.edition': 'تقدير من عدد صفحات هذه الطبعة ومقاسها وتجليدها',
+    'weight.basis.otherEdition': 'تقدير من عدد صفحات طبعة أخرى منه ومقاسها',
+    'weight.basis.typical': 'لا يُعرف عدد صفحاته: وزن كتاب نموذجي من القائمة',
     'ev.ipaf': 'الجائزة العالمية للرواية العربية (البوكر العربية)',
     'ev.intlBooker': 'جائزة البوكر الدولية',
     'ev.booker': 'جائزة البوكر',
@@ -412,6 +429,20 @@ const S = {
     'wish.result.longlist': 'longlist',
     'wish.rank': (n) => `no. ${fmt(n)}`,
     'wish.langs': (n) => `in ${fmt(n)} languages`,
+    'weight.one': (g) => (g < 1000 ? `about ${fmt(g)} g` : `about ${kilos(g)} kg`),
+    'weight.total': (g) => S.en['weight.one'](g),
+    'weight.bags': (n) => (n === 1 ? '1 bag' : `${fmt(n)} bags`),
+    'weight.bagLabel': 'Bag size',
+    'weight.kgUnit': 'kg',
+    'weight.title': 'Estimated weight',
+    'weight.left': (n, g, bags) => `What is left to buy (${S.en.books(n)}) weighs ${S.en['weight.total'](g)}: at least ${S.en['weight.bags'](bags)}.`,
+    'weight.fairLeft': (n, g, bags) => `What is left on the route (${S.en.books(n)}) weighs ${S.en['weight.total'](g)}: at least ${S.en['weight.bags'](bags)}.`,
+    'weight.carried': (n, g) => `In your bags now (the books you ticked): ${S.en.books(n)}, ${S.en['weight.total'](g)}.`,
+    'weight.note': "Each book's weight is estimated from its edition's page count, page size and binding as Neel wa Furat lists them, with a formula fitted to books of known weight. It may be about 10% off for one book, and less for the total of many.",
+    'weight.typicalNote': (n, g) => `${S.en.books(n)} with no page count are counted at a typical book's weight (${S.en['weight.one'](g)}).`,
+    'weight.basis.edition': "Estimated from this edition's page count, size and binding",
+    'weight.basis.otherEdition': "Estimated from another edition's page count and size",
+    'weight.basis.typical': "Page count unknown: a typical book's weight from the list",
     'ev.ipaf': 'International Prize for Arabic Fiction (Arabic Booker)',
     'ev.intlBooker': 'International Booker Prize',
     'ev.booker': 'Booker Prize',
