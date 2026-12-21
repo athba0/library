@@ -23,7 +23,7 @@ house rules.
   - 1,527 catalogue rows, 793 distinct authors, 143 publishers and 32 categories.
   - 30 rows have no category.
   - 158 rows carry a duplicate note.
-  - 103 wishlist rows (500 from 14 Dec 2026, see below).
+  - 103 wishlist rows (500 from 14 Dec 2026, 640 from 21 Dec 2026, see below).
 
 ## Catalogue sheet (`Catalogue`)
 
@@ -161,6 +161,30 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   files (candidates, store lookups, scripts) are in `data/enrichment/wishlist/`
   (gitignored).
 
+- 21 Dec 2026: Nasser asked for more recommendations from the Booker prizes of the past 40 years
+  (winners, shortlists and longlists) and from classic and famous Arabic literature, then said
+  "Add all of them". Sheet rows 505–644 (140 rows) hold them: Booker and International Booker
+  winners, shortlists and longlists; the Arabic Booker shortlists and longlists of 2025 and 2026
+  (missing from the 14 Dec research) and older longlist books still in print; the Arab Writers
+  Union novels not yet owned or wished; and heritage works and poetry. Each was checked against
+  the catalogue by title and author and against the Wishlist and Fair picks. The Booker lists come
+  from English Wikipedia's lists (cached 14 Dec), the Arab Writers Union ranks from arablit.org/top-105.
+  Evidence wordings now carry the year for the Booker prizes (`Booker Prize 1987 winner`,
+  `International Booker Prize 2016 longlist`; the older rows have none and still parse), and the
+  heritage rows, which no prize covers, use `Wikipedia articles in 25 languages` (Wikidata sitelinks
+  of the work) or `Wikipedia articles on the poet in 35 languages` for a poet's collected poems.
+  Price, priority (split again for Arabic and translated) and the bracketed author for titles the
+  Sheet's own check would take for owned books follow the 14 Dec rules. Two books are not on the
+  store's site (`Not found`: «الفردوس», «أصل الأنواع»); multi-volume heritage sets carry high
+  estimates (الأغاني about 10,600 EGP). The fair route was re-run with them (`build_route.py`;
+  99 stops): every older row kept its stand, but 400 stop numbers moved, so column P and the Fair
+  picks sheet's «Route stop» were rewritten, and names for the new stands were added to `names.py`
+  and `site/data/fair.json` (`fair/fair_cols.csv` now holds all 640 rows). Working files:
+  `data/enrichment/wishlist/booker/` (gitignored).
+- The same day ten older rows' column I was corrected (the 14 Dec list reader called every
+  non-winning Booker book a shortlist): eight were longlisted only (rows 170, 171, 256, 462, 463,
+  472, 474, 477), and «رحالة» and «قلق الأمسيات» counted both a shortlist and the win.
+
 ### Recommendation score and buying order (decided 15 Dec 2026)
 
 Nasser asked for the logic behind the recommendations, an order, a rating and a brief.
@@ -172,7 +196,9 @@ breakdown and evidence under «لماذا؟», and the wishlist page explains it
   International Booker, Pulitzer, Baillie Gifford winner 2.5, shortlist 1.2; Sheikh Zayed
   (literature) 2.5, other Zayed branches 1.5; Katara and the Mahfouz Medal 2; World Library
   2.5; Le Monde, Modern Library, Guardian and the Arab Writers Union 105 2 (3 for a numbered
-  top-ten place); BBC Big Read 1.5. These are the weights that picked the 397 added rows;
+  top-ten place); BBC Big Read 1.5. These are the weights that picked the 397 added rows.
+  Added 21 Dec 2026: a Booker or International Booker longlist 0.6, and for heritage works the
+  Wikipedia count (`WIKI_POINTS`: 20 or more languages 2, 10 or more 1.5, 5 or more 1, fewer 0.5);
 - readers, −1 to 3, only with 10 or more Open Library ratings:
   clamp((avg − 3.6) × 2.5, −1, 1.5) + 0.5 × min(log10(count), 3);
 - fit, 1 point when the catalogue holds another book by the author. "The author" means

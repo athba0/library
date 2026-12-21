@@ -68,7 +68,7 @@ def clean_excerpt(text: str) -> str:
 WISH_FIELDS = {"id", "title", "author", "publisher", "key", "priority", "price", "bought", "owned",
                "cover", "store", "storePrice", "availability", "order", "score", "points", "evidence", "readers", "about",
                "fair"}
-EVIDENCE_FIELDS = {"src", "year", "result", "rank"}
+EVIDENCE_FIELDS = {"src", "year", "result", "rank", "langs"}
 READERS_FIELDS = {"avg", "count"}
 POINTS_FIELDS = {"prizes", "readers", "fit"}
 WHY_HEADER = "Why recommended"  # Wishlist column I: the outside evidence for each row
@@ -710,8 +710,10 @@ def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
 EVIDENCE_RULES = [  # (pattern, src, fixed result or None, points by result)
     (r"Arabic Booker (?P<year>\d{4}) (?P<result>winner|shortlist|longlist)", "ipaf", None,
      {"winner": 3, "shortlist": 2, "longlist": 1}),
-    (r"International Booker Prize (?P<result>winner|shortlist)", "intlBooker", None, {"winner": 2.5, "shortlist": 1.2}),
-    (r"Booker Prize (?P<result>winner|shortlist)", "booker", None, {"winner": 2.5, "shortlist": 1.2}),
+    (r"International Booker Prize (?:(?P<year>\d{4}) )?(?P<result>winner|shortlist|longlist)", "intlBooker", None,
+     {"winner": 2.5, "shortlist": 1.2, "longlist": 0.6}),
+    (r"Booker Prize (?:(?P<year>\d{4}) )?(?P<result>winner|shortlist|longlist)", "booker", None,
+     {"winner": 2.5, "shortlist": 1.2, "longlist": 0.6}),
     (r"Pulitzer Prize \(fiction\) (?P<result>winner|shortlist)", "pulitzerFiction", None,
      {"winner": 2.5, "shortlist": 1.2}),
     (r"Pulitzer Prize \(non-fiction\) (?P<result>winner|shortlist)", "pulitzerNonfiction", None,
@@ -730,12 +732,17 @@ EVIDENCE_RULES = [  # (pattern, src, fixed result or None, points by result)
     (r"Modern Library 100 best non-fiction", "modernLibraryNonfiction", "listed", {"listed": 2}),
     (r"Guardian's 100 best novels in English", "guardian", "listed", {"listed": 2}),
     (r"BBC Big Read", "bigRead", "listed", {"listed": 1.5}),
+    # Older classics that no prize or list covers: how many Wikipedias have an article on the book
+    # (or, for a poet's collected poems, on the poet), from Wikidata's sitelinks. Points: WIKI_POINTS.
+    (r"Wikipedia articles in (?P<langs>\d+) languages", "wikiLangs", "listed", None),
+    (r"Wikipedia articles on the poet in (?P<langs>\d+) languages", "wikiLangsPoet", "listed", None),
 ]
 EVIDENCE_RULES = [(re.compile(p + "$"), src, fixed, pts) for p, src, fixed, pts in EVIDENCE_RULES]
 READERS_RE = re.compile(r"Open Library readers (?P<avg>\d(?:\.\d+)?)/5 \((?P<count>\d+) ratings\)$")
 PRIZE_CAP = 6        # prizes and lists together earn at most this
 MIN_READERS = 10     # fewer ratings than this say nothing
 RANKED_AWU = 3       # a numbered place in the Arab Writers Union list (its top ten) earns this
+WIKI_POINTS = ((20, 2.0), (10, 1.5), (5, 1.0), (0, 0.5))  # (at least this many Wikipedias, points)
 
 
 def parse_evidence(why: str, where: str, report: Report) -> tuple[list[dict], dict | None, float]:
@@ -757,8 +764,13 @@ def parse_evidence(why: str, where: str, report: Report) -> tuple[list[dict], di
                     item["year"] = int(g["year"])
                 if g.get("rank"):
                     item["rank"] = int(g["rank"])
+                if g.get("langs"):
+                    item["langs"] = int(g["langs"])
                 items.append(item)
-                points += RANKED_AWU if g.get("rank") else pts[item["result"]]
+                if g.get("langs"):
+                    points += next(p for least, p in WIKI_POINTS if item["langs"] >= least)
+                else:
+                    points += RANKED_AWU if g.get("rank") else pts[item["result"]]
                 break
         else:
             report.warnings.append(f"{where}: evidence {part!r} is not one the build knows, so it scores nothing.")

@@ -39,6 +39,7 @@ function evidenceLabel(e) {
   if (e.year) parts.push(String(e.year));
   if (e.result === 'winner' || e.result === 'shortlist' || e.result === 'longlist') parts.push(t(`wish.result.${e.result}`));
   if (e.rank) parts.push(t('wish.rank', e.rank));
+  if (e.langs) parts.push(t('wish.langs', e.langs));
   return parts.join(' · ');
 }
 

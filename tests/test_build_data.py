@@ -538,6 +538,39 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(bd.read_enrichment(folder / "missing"), {})
 
 
+class EvidenceTest(unittest.TestCase):
+    """Column I wordings: Booker and International Booker with or without a year, longlists,
+    and the Wikipedia count used for older classics."""
+
+    def parse(self, why):
+        report = bd.Report()
+        items, readers, points = bd.parse_evidence(why, "test", report)
+        self.assertEqual(report.warnings, [])
+        return items, points
+
+    def test_booker_with_and_without_year(self):
+        self.assertEqual(self.parse("Booker Prize winner"), ([{"src": "booker", "result": "winner"}], 2.5))
+        self.assertEqual(self.parse("Booker Prize 1987 winner"),
+                         ([{"src": "booker", "result": "winner", "year": 1987}], 2.5))
+        self.assertEqual(self.parse("International Booker Prize 2021 longlist"),
+                         ([{"src": "intlBooker", "result": "longlist", "year": 2021}], 0.6))
+        self.assertEqual(self.parse("Booker Prize 2003 longlist")[1], 0.6)
+
+    def test_wikipedia_languages(self):
+        items, points = self.parse("Wikipedia articles in 25 languages")
+        self.assertEqual(items, [{"src": "wikiLangs", "result": "listed", "langs": 25}])
+        self.assertEqual(points, 2.0)
+        self.assertEqual(self.parse("Wikipedia articles in 10 languages")[1], 1.5)
+        self.assertEqual(self.parse("Wikipedia articles in 7 languages")[1], 1.0)
+        self.assertEqual(self.parse("Wikipedia articles on the poet in 13 languages"),
+                         ([{"src": "wikiLangsPoet", "result": "listed", "langs": 13}], 1.5))
+
+    def test_unknown_wording_warns(self):
+        report = bd.Report()
+        self.assertEqual(bd.parse_evidence("Booker Prize longlisted", "row 9", report)[2], 0)
+        self.assertEqual(len(report.warnings), 1)
+
+
 class PublishedDataTest(unittest.TestCase):
     """Checks the committed site/data/*.json, which is what GitHub publishes."""
 
