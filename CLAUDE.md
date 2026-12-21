@@ -23,7 +23,7 @@ house rules.
   - 1,527 catalogue rows, 793 distinct authors, 143 publishers and 32 categories.
   - 30 rows have no category.
   - 158 rows carry a duplicate note.
-  - 103 wishlist rows (500 from 14 Dec 2026, 640 from 21 Dec 2026, see below).
+  - 103 wishlist rows (500 from 14 Dec 2026, 660 from 21 Dec 2026, see below).
 
 ## Catalogue sheet (`Catalogue`)
 
@@ -184,6 +184,27 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
 - The same day ten older rows' column I was corrected (the 14 Dec list reader called every
   non-winning Booker book a shortlist): eight were longlisted only (rows 170, 171, 256, 462, 463,
   472, 474, 477), and «رحالة» and «قلق الأمسيات» counted both a shortlist and the win.
+- Also on 21 Dec 2026 Nasser asked for a private Sheet of every Arabic Booker book (2008 to the
+  2027 longlist announced 15 Dec 2026) and the Booker books that exist in Arabic, in print or not
+  (claude.ai Sheet «Arabic Booker 2008–2027 and Booker books in Arabic», built from Arabic
+  Wikipedia's lists, the prize's own pages for 2025–2027 and the store; working files in
+  `data/enrichment/wishlist/arabic/`, gitignored). He then had the in-stock ones that were on no
+  list added: Sheet rows 645–664, 19 Arabic Booker books (`Arabic Booker 2027 longlist` and so on)
+  and «المتسولة» (`Booker Prize 1980 shortlist`; its edition, مؤسسة يسطرون at stand T6, is sold out
+  on the store, so columns J–M name Hindawi's). The 2027 books' Arabic titles came from searching
+  the store by author, since the prize had published only English titles. Same price and priority
+  rules; the route gained stop T6 (100 stops; 9 stop numbers in Hall 6 moved), and its name is in
+  `names.py` and `site/data/fair.json` (`fair/fair_cols.csv` now holds all 660 rows). Two catalogue
+  titles were corrected to the books' printed spelling: row 238 «مقامرة على شرف الليدي ميتسي» (was
+  «مغامرة…») and row 1430 «خاتم سليمى» (was «خاتم سلمى»). Working files: `wishlist/arabic/add20/`.
+- Price bug found the same day: `egyptian()` in `wishlist/scripts/pick_fns.py` normalized the
+  publisher but not its own keys, so every key holding «ال» (الشروق, العين, الكرمة, الهلال, المصرية
+  اللبنانية, عصير الكتب…) never matched and those Egyptian books were priced at the Lebanese
+  ratio (× 14.2 instead of × 6.2). It now compares whole normalized words (so الأهلية, which is
+  Jordanian, does not match الهلال). The 26 such rows among 505–644 were re-priced in the Sheet.
+  About 50 of the 14 Dec rows (108–504) carry the same error, but their price came from a median
+  over several editions; they were left as they are until Nasser decides
+  (`wishlist/arabic/add20/old_mispriced.json` lists them).
 
 ### Recommendation score and buying order (decided 15 Dec 2026)
 
