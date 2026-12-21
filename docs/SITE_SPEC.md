@@ -41,7 +41,7 @@ to check titles before he buys.
    - Weight (added 21 Dec 2026): each book shows its estimated weight («نحو 380 غ», with
      what it rests on in a tooltip), group headings show their weight, and a line above the
      list sums what is left to buy and counts the bags it fills at a bag size the visitor
-     sets (23 kg until changed, remembered in the browser).
+     sets (remembered in the browser; 32 kg until changed, the size of Nasser's cardboard bags).
 4. **Book fair / المعرض** (added 19 Dec 2026)
    - A walking route through the Cairo book fair to collect the wishlist: one stop per
      publisher's stand, numbered in walking order, hall by hall (`#/fair/3` opens hall 3).
@@ -49,7 +49,9 @@ to check titles before he buys.
      stand's books. Each book shows its priority, the other edition to buy where the route
      uses one, its estimate when prices are on, and its weight. No price totals; weight
      totals per stop, per hall, for the books not at the fair, for what is left on the route
-     (with the bags it fills, at the wishlist page's bag size) and for the ticked books.
+     (with the bags it fills) and for the ticked books. A second field, «حقائبك» (4 until
+     changed, Nasser's own), says whether the bags hold what is left after the ticked books or
+     how many more are needed. The price of an extra bag is money and stays off the site.
    - Tick boxes for what has been bought, kept in the visitor's browser only.
    - A priority filter (High / Medium / Low, remembered in the browser): hidden books' stops
      drop out and the path joins the stops that are left.

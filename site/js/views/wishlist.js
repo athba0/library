@@ -7,7 +7,7 @@
 
 import { data } from '../data.js';
 import { formatDate, lang, money, t } from '../i18n.js';
-import { aboutBlock, bagField, bagsFor, esc, gramsOf, watchBagField, weightTag } from '../ui.js';
+import { aboutBlock, bagField, bagsFor, esc, gramsOf, watchBagFields, weightTag } from '../ui.js';
 
 const PRIORITIES = ['high', 'medium', 'low'];
 let showDone = false;
@@ -166,7 +166,7 @@ export function render(view) {
         ${esc(t('wish.showDone', doneCount))}</label>` : ''}
     </div>
     <div class="weight-box">
-      <p><strong>${esc(t('weight.title'))}:</strong> <span class="weight-text"></span> ${bagField('bag-kg')}</p>
+      <p><strong>${esc(t('weight.title'))}:</strong> <span class="weight-text"></span> ${bagField('size', 'bag-kg')}</p>
       <p class="hint weight-note"></p>
     </div>
     <div class="wish-groups"></div>`;
@@ -205,7 +205,7 @@ export function render(view) {
     groupBy = e.target.value;
     draw();
   });
-  watchBagField(view, 'bag-kg', drawWeight);
+  watchBagFields(view, drawWeight);
   drawWeight();
   draw();
 }

@@ -149,29 +149,28 @@ export function drawnOnError(root = document) {
 }
 
 // Weights: each wish carries an estimate in grams (build_data.estimate_grams, from its edition's
-// page count, page size and binding). The bag size the totals are counted in is the visitor's
-// own, kept in this browser.
-const BAG_KEY = 'library.bagKg';
-const BAG_DEFAULT = 23;
+// page count, page size and binding). The bag size the totals are counted in, and on the fair page
+// how many bags the visitor has, are the visitor's own, kept in this browser. The defaults are
+// Nasser's: cardboard bags that take 32 kg each, four of them (21 Dec 2026).
+const BAG_FIELDS = {
+  size: { key: 'library.bagKg', min: 1, max: 100, fallback: 32, label: 'weight.bagLabel', unit: 'weight.kgUnit' },
+  have: { key: 'library.bagsHave', min: 0, max: 50, fallback: 4, label: 'weight.haveLabel', unit: '' },
+};
 
-export function bagKg() {
+function stored(field) {
+  const { key, min, max, fallback } = BAG_FIELDS[field];
   try {
-    const kg = Number(localStorage.getItem(BAG_KEY));
-    if (kg >= 1 && kg <= 100) return kg;
+    const raw = localStorage.getItem(key);
+    const value = Number(raw);
+    if (raw !== null && raw !== '' && Number.isInteger(value) && value >= min && value <= max) return value;
   } catch {
     // no storage
   }
-  return BAG_DEFAULT;
+  return fallback;
 }
 
-function setBagKg(kg) {
-  try {
-    localStorage.setItem(BAG_KEY, String(kg));
-  } catch {
-    // ignore: storage may be full or turned off
-  }
-}
-
+export const bagKg = () => stored('size');
+export const bagsHave = () => stored('have');
 export const gramsOf = (items) => items.reduce((sum, item) => sum + (item.weight?.grams || 0), 0);
 export const bagsFor = (grams) => Math.ceil(grams / (bagKg() * 1000));
 
@@ -180,20 +179,26 @@ export function weightTag(item) {
   return `<span class="weight nowrap" title="${esc(t(`weight.basis.${item.weight.basis}`))}">${esc(t('weight.one', item.weight.grams))}</span>`;
 }
 
-// The bag-size field. `onChange` redraws the totals; the field itself is never redrawn, so
-// typing in it is not interrupted.
-export function bagField(id) {
-  return `<label class="bag-size" for="${esc(id)}">${esc(t('weight.bagLabel'))}
-    <input type="number" id="${esc(id)}" min="1" max="100" step="1" inputmode="numeric" value="${bagKg()}">
-    ${esc(t('weight.kgUnit'))}</label>`;
+// A number field for the bag size ('size') or the bags the visitor has ('have'). The fields are
+// never redrawn, so typing in one is not interrupted; watchBagFields redraws the totals.
+export function bagField(field, id) {
+  const f = BAG_FIELDS[field];
+  return `<label class="bag-size" for="${esc(id)}">${esc(t(f.label))}
+    <input type="number" id="${esc(id)}" data-bag="${field}" min="${f.min}" max="${f.max}" step="1" inputmode="numeric"
+      value="${stored(field)}">${f.unit ? ` ${esc(t(f.unit))}` : ''}</label>`;
 }
 
-export function watchBagField(root, id, onChange) {
-  root.querySelector(`#${id}`)?.addEventListener('input', (e) => {
-    const kg = Number(e.target.value);
-    if (kg >= 1 && kg <= 100) {
-      setBagKg(kg);
-      onChange();
+export function watchBagFields(root, onChange) {
+  root.addEventListener('input', (e) => {
+    const f = BAG_FIELDS[e.target.dataset?.bag];
+    if (!f) return;
+    const value = Number(e.target.value);
+    if (e.target.value === '' || !Number.isInteger(value) || value < f.min || value > f.max) return;
+    try {
+      localStorage.setItem(f.key, String(value));
+    } catch {
+      // ignore: storage may be full or turned off
     }
+    onChange();
   });
 }

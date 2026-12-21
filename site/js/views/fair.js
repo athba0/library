@@ -5,13 +5,13 @@
 //   #/fair      the first hall with a stop
 //   #/fair/3    hall 3
 // Ticks are the visitor's own, kept in this browser only. The weight line sums what is left on
-// the route (at the priorities shown) and what the ticked books weigh, in bags of a size the
-// visitor sets (ui.js bagField).
+// the route (at the priorities shown) and what the ticked books weigh, and says whether the bags
+// the visitor has (size and number set on the page, ui.js bagField) hold the rest.
 
 import { data, loadFair } from '../data.js';
 import { formatDate, lang, t } from '../i18n.js';
 import { matches, normalize, queryTokens } from '../normalize.js';
-import { bagField, bagsFor, esc, gramsOf, watchBagField, weightTag } from '../ui.js';
+import { bagField, bagKg, bagsFor, bagsHave, esc, gramsOf, watchBagFields, weightTag } from '../ui.js';
 
 const STORAGE_KEY = 'library.fair';
 const PRIORITIES = ['high', 'medium', 'low'];
@@ -215,9 +215,15 @@ function drawWeight() {
   const left = routeStops().flatMap((s) => s.items).filter((i) => !isDone(i));
   const carried = data.wishlist.filter((i) => ticks.has(i.id) && !i.bought && !i.owned);
   const grams = gramsOf(left);
+  const inBags = gramsOf(carried);
+  const room = bagsHave() * bagKg() * 1000 - inBags; // what the bags still hold, in grams
   root.querySelector('.fair-weight').hidden = !left.length && !carried.length;
   root.querySelector('.fair-weight .weight-text').textContent = t('weight.fairLeft', left.length, grams, bagsFor(grams));
-  root.querySelector('.weight-carried').textContent = carried.length ? t('weight.carried', carried.length, gramsOf(carried)) : '';
+  const status = [];
+  if (carried.length) status.push(t('weight.carried', carried.length, inBags));
+  if (grams && grams <= room) status.push(t('weight.enough', room - grams));
+  else if (grams) status.push(t('weight.need', Math.ceil((grams - Math.max(room, 0)) / (bagKg() * 1000))));
+  root.querySelector('.weight-carried').textContent = status.join(' ');
 }
 
 function draw() {
@@ -281,7 +287,8 @@ export function render(view, param) {
     <p class="intro fair-intro"></p>
     <p class="hint fair-summary"></p>
     <div class="weight-box fair-weight">
-      <p><strong>${esc(t('weight.title'))}:</strong> <span class="weight-text"></span> ${bagField('fair-bag-kg')}</p>
+      <p><strong>${esc(t('weight.title'))}:</strong> <span class="weight-text"></span>
+        ${bagField('size', 'fair-bag-kg')} ${bagField('have', 'fair-bags-have')}</p>
       <p class="hint weight-carried"></p>
     </div>
     <div class="search">
@@ -307,7 +314,7 @@ export function render(view, param) {
     if (root === view) view.querySelector('.fair-body').innerHTML = `<p class="status error">${esc(t('loadError'))}</p>`;
   });
 
-  watchBagField(view, 'fair-bag-kg', drawWeight);
+  watchBagFields(view, drawWeight);
   view.querySelector('#fair-q').addEventListener('input', (e) => {
     query = e.target.value;
     draw();

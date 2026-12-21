@@ -531,6 +531,10 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   (`basis: typical`), and the pages say how many. 21 Dec 2026: 514 wishes weighed from their own
   edition, 83 from another, 58 typical (360 g); the 650 still to buy came to about 282 kg (229 kg
   on the fair route, 53 kg not at the fair). Run `specs` after the store lookups and before the build.
+  The pages count bags of a size the visitor sets, and the fair page compares what is left with
+  the bags the visitor has (`ui.js` `BAG_FIELDS`, kept in the browser). The defaults are Nasser's
+  (21 Dec 2026): cardboard bags that take 32 kg, four of them. What extra bags cost is money
+  spent: it stays off the site and out of the repo.
 - `scripts/enrich.py wikipedia` finds each work on Wikidata (label search, then
   Wikipedia's full-text search), keeps an item only if it has an author (P50) who
   passes `author_matches()`, a title that passes `title_matches()`, is not a film,
