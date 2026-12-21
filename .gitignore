@@ -19,3 +19,6 @@ goodreads2/
 
 # aseeralkotb API scrape Nasser supplied (15 Dec 2026): local lookups only, never committed
 aseeralkotb*.json
+
+# Neel wa Furat archive Nasser built (21 Dec 2026): 7.4 GB, store descriptions and snapshots. Local only.
+neel/
