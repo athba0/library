@@ -210,12 +210,18 @@ English classics 67 · دين 61 · تنمية ذاتية 37 · فلسفة 31 ·
   edition, its own listing in the store cache, not the other edition in column K). Rows whose
   publisher is plainly Egyptian and whose listing is `egb` were set to that listing's price × 6.2:
   70 rows (69 of 108–504, plus 614 «جرافيت»), and row 642 «الشوقيات» (Beirut) went back to 700,
-  which the first fix had lowered. «Estimated total» went from 360,669 to 342,879. Not changed,
-  waiting for Nasser: 18 rows of 108–504 and row 576 that the store stocks from Egypt but whose
+  which the first fix had lowered. «Estimated total» went from 360,669 to 342,879. Nasser then
+  had the rest done too: 18 rows of 108–504 and row 576 that the store stocks from Egypt but whose
   publisher is not known to be Egyptian (دار الألف كتاب, إبهار and others; صفحة سبعة is Saudi and
-  القلم العربي Syrian), and seven
-  أثر rows (206, 412, 510, 512, 547, 558, 629) priced at the Egyptian ratio although أثر is Saudi.
-  The plan and both lists: `wishlist/arabic/add20/old_fix_plan.json`.
+  القلم العربي Syrian) went to × 6.2 (9,650 → 4,280 EGP), and the seven أثر rows (206, 412, 510,
+  512, 547, 558, 629), priced at the Egyptian ratio although أثر is Saudi, went to × 14.2
+  (2,270 → 5,400). «Estimated total»: 340,639. Lists: `wishlist/arabic/add20/old_fix_plan.json`
+  and `fix_round2.json`.
+- Repeats found the same day (while making the Goodreads file): rows 645 «أولاد الغيتو - اسمي آدم»,
+  647 «الحالة الحرجة للمدعو ك», 650 «دلشاد» and 652 «باهبل…» repeat rows 136, 285, 138 and 387
+  (the check before adding them missed them), and row 354 «الوقائع الغريبة في اختفاء سعيد أبي
+  النحس المتشائل» (added 14 Dec) is row 35 «المتشائل». Left in the Sheet until Nasser decides.
+
 
 ### Recommendation score and buying order (decided 15 Dec 2026)
 
@@ -254,6 +260,18 @@ On 15 Dec 2026 three rows Claude had added turned out to repeat original rows un
 another translation's title (الشيخ والبحر, عناقيد الغضب, الناقوس الزجاجي). They were
 replaced with the next-ranked Arabic Booker longlist books, and their evidence moved to
 the original rows.
+
+## Goodreads import file (21 Dec 2026)
+
+Nasser asked for his books and wishlist in Goodreads' import format (the sample's 14 columns).
+`data/enrichment/goodreads/make_goodreads_csv.py` writes it from `data/library.xlsx`, the site's
+`books.json` (for looked-up ISBNs) and the store cache (wish ISBNs, same edition only), to
+`data/goodreads_import_<date>.csv` (gitignored). One line per work: copies and volumes are merged,
+a bilingual title keeps the part in the book's language, only the first author is kept, Unconfirmed
+rows and wishes already owned or repeated are left out. Exclusive shelf: `read` if ticked in the
+Read column, else `to-read` (no book was ticked on 21 Dec); custom shelves `owned` plus the
+category's English label (`arabic-fiction`), or `wishlist`. No Notes, prices or stands go in.
+Rerun it after a new export.
 
 ## Search normalization (must match the Sheet)
 
