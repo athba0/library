@@ -25,6 +25,9 @@ house rules.
   - 158 rows carry a duplicate note.
   - 103 wishlist rows (500 from 14 Dec 2026, 660 on 21 Dec 2026 and 655 once five repeats were
     deleted the same day, see below).
+- Export of 21 Dec 2026, 20:03 (the site was built from it the same evening): 1,531 catalogue
+  rows, 655 wishes (5 ticked Bought, «Still to buy» 650, «Estimated total» 337,839 EGP), and the
+  sheets «Fair picks», «Quick check» and «Dropdown options», which the build ignores.
 
 ## Catalogue sheet (`Catalogue`)
 
