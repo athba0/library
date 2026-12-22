@@ -689,6 +689,15 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ServedFilesTest(unittest.TestCase):
+    def test_the_owners_name_is_in_no_file_the_site_serves(self):
+        # CLAUDE.md, "Privacy defaults". The build's audit reads only the JSON; comments count too.
+        site = Path(bd.__file__).resolve().parent.parent / "site"
+        for path in site.rglob("*"):
+            if path.suffix in {".js", ".css", ".html", ".json", ".webmanifest"}:
+                self.assertNotIn("nasser", path.read_text(encoding="utf-8").lower().replace("abdel nasser", ""), path.name)
+
+
 class AseeralkotbTest(unittest.TestCase):
     def test_isbn_check_digit_and_sets(self):
         import aseeralkotb as asr

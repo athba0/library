@@ -150,8 +150,8 @@ export function drawnOnError(root = document) {
 
 // Weights: each wish carries an estimate in grams (build_data.estimate_grams, from its edition's
 // page count, page size and binding). The bag size the totals are counted in, and on the fair page
-// how many bags the visitor has, are the visitor's own, kept in this browser. The defaults are
-// Nasser's: cardboard bags that take 32 kg each, four of them (21 Dec 2026).
+// how many bags the visitor has, are the visitor's own, kept in this browser. They start
+// at four bags of 32 kg each (21 Dec 2026).
 const BAG_FIELDS = {
   size: { key: 'library.bagKg', min: 1, max: 100, fallback: 32, label: 'weight.bagLabel', unit: 'weight.kgUnit' },
   have: { key: 'library.bagsHave', min: 0, max: 50, fallback: 4, label: 'weight.haveLabel', unit: '' },

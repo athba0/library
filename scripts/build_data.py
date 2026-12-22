@@ -732,8 +732,9 @@ def wish_store_details(wish: Wish, enrichment: dict, config: dict) -> dict:
 # not its weight; `enrich.py specs --wishlist` copies those from the archive. The formula was fitted
 # on the ~900 books in Nasser's aseeralkotb dump that carry a weight other than its default 400 g,
 # joined to the store by ISBN: a softcover weighs about 29 g plus 36 g per page for each square
-# metre of page (paper of about 72 g/m², two pages to a leaf). On books left out of the fit the
-# median error was 3% and 80% were within 12%; the total of 100 books was within about 3%.
+# metre of page (paper of about 72 g/m², two pages to a leaf). On softcovers of known size left
+# out of the fit the median error was 3% and 80% were within 13%; «24×17» listings and hard covers
+# are much looser (medians of 20% and 11%). The total of 531 books was within about 5%.
 WEIGHT_COVER_G = 29        # per volume: cover, endpapers and glue
 WEIGHT_PAGE_G_M2 = 36      # per page, per m² of page
 WEIGHT_BOARDS_G_M2 = 3000  # a hard cover's boards per m² of page (about 90 g at 21×14), from the

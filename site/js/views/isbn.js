@@ -1,4 +1,4 @@
-// Shelf scan (#/isbn, #/isbn/3-5): Nasser asked (20 Dec 2026) to scan the ISBNs of
+// Shelf scan (#/isbn, #/isbn/3-5): asked for on 20 Dec 2026, to scan the ISBNs of
 // the books he owns, shelf by shelf. Pick a shelf; its books are queued in shelf
 // order, the camera stays open, and each barcode read goes to the book shown, then
 // the next book comes up. «تخطَّ» marks a book with no barcode. At the end of a shelf

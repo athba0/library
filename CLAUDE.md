@@ -525,8 +525,11 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   turns them into grams: 29 g a volume plus 36 g per page per m² of page, plus about 3 kg per m²
   for a hard cover («غلاف كرتوني» or «فني»); a listing sized «24×17», the store's catch-all, counts
   as 0.0356 m². The formula was fitted on the ~900 records in the aseeralkotb dump whose weight is
-  not its default 400 g (98% are), joined to the archive by ISBN: hold-out error 3% in the median,
-  80% within 12%, and about 3% on the total of 100 books. Those weights only fitted the formula;
+  not its default 400 g (98% are), joined to the archive by ISBN: for a softcover of known size, hold-out error 3% in the median and
+  80% within 13%. It is much looser for the other fifth of the wishes (checked 22 Dec 2026): «24×17»
+  listings 20% in the median and 80% within 40%, hard covers 11% and 60% on only 22 records. The
+  total of 531 books with the wishlist's mix came out within about 5% (229 kg: 226 to 238). The
+  dump's weights are the shop's own figures; nothing has been put on a scale yet. Those weights only fitted the formula;
   none is published. A wish with no page count anywhere gets the middle wish's weight
   (`basis: typical`), and the pages say how many. 21 Dec 2026: 514 wishes weighed from their own
   edition, 83 from another, 58 typical (360 g); the 650 still to buy came to about 282 kg (229 kg
