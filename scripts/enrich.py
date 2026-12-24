@@ -516,6 +516,17 @@ def nwf_in_stock(availability: str) -> bool:
     return bd.store_status(availability) is None
 
 
+# The store also sells e-books, audiobooks and discs under a book's own title («كتاب إلكتروني/epub»,
+# «كتاب مسموع», «CD/Cassette»). The library and the wishlist are printed books, so such a listing is
+# never linked, priced or used for an ISBN or a page count. Until 24 Dec 2026 the lookup took them,
+# and 37 wishes and 32 books linked to one.
+_NOT_PAPER = re.compile(r"إلكتروني|مسموع|epub|pdf|\bCD\b|cassette", re.I)
+
+
+def on_paper(binding: str | None) -> bool:
+    return not _NOT_PAPER.search(binding or "")
+
+
 def text_of(fragment: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
 
@@ -620,7 +631,7 @@ def neelwafurat_lookup(book: bd.Book) -> dict:
         page = get_text(NWF + "/locate.aspx", {"search": "books", "entry": query, "Mode": "0"})
         found, opened = [], 0
         for c in nwf_cards(page):
-            if not truncated_title_matches(book.title, c["title"], series):
+            if not on_paper(c["binding"]) or not truncated_title_matches(book.title, c["title"], series):
                 continue
             if (not author_matches(book.author, [c["author"]]) and c["author"].endswith("...")
                     and opened < MAX_PAGES_OPENED):
@@ -775,13 +786,22 @@ def archive_search(book: bd.Book, path: Path | None = None) -> list[dict]:
 def archive_lookup(book: bd.Book) -> dict:
     """neelwafurat_lookup's answer, read from the archive. A book the archive cannot match
     keeps the match an earlier lookup on the store found."""
-    cards = archive_search(book)
+    every = archive_search(book)
+    cards = [c for c in every if on_paper(c["binding"])]
     old = _PREVIOUS.get(bd.edition_key(book.title, book.author, book.publisher)) or {}
+    lost_cover, before = None, old.get("match") or {}
+    if not on_paper(before.get("binding")):
+        # An earlier lookup chose an e-book: only its cover, the printed book's own, is still of use.
+        lost_cover, old = before.get("cover") or before.get("otherCover"), {}
     kept = {k: v for k, v in old.items() if k not in ("title", "author", "publisher")}
+    if not cards and lost_cover:
+        # The store has no printed copy: no id, so no link, price or ISBN, just the picture.
+        return {"match": {"title": before["title"], "author": before["author"], "publisher": before.get("publisher", ""),
+                          "binding": "", "edition": False, "otherCover": lost_cover}}
     if not cards:
         return kept if old.get("match") else {"match": None}
-    ranks = [c["rank"] for c in cards if c.get("rank")]
-    rank = {"rank": min(ranks)} if ranks else {}  # the work's best-selling listing, any edition or store
+    ranks = [c["rank"] for c in every if c.get("rank")]
+    rank = {"rank": min(ranks)} if ranks else {}  # the work's best-selling listing, any edition, format or store
     same = [c for c in cards if bd.same_publisher(book.publisher, c["publisher"])]
     if not same and (old.get("match") or {}).get("edition"):
         # The store's own search found this edition and the archive does not (another title
@@ -808,6 +828,8 @@ def archive_lookup(book: bd.Book) -> dict:
         match.update({k: before[k] for k in ("fullTitle", "isbn", "pages") if before.get(k) and not match.get(k)})
     if not (match.get("cover") or match.get("otherCover")) and (before.get("cover") or before.get("otherCover")):
         match["otherCover"] = before.get("cover") or before.get("otherCover")
+    if lost_cover and not (match.get("cover") or match.get("otherCover")):
+        match["otherCover"] = lost_cover
     match.update(rank)
     return {"match": match, "checked": max(c["seen"] for c in cards) or time.strftime("%Y-%m-%d")}
 
@@ -819,7 +841,6 @@ def archive_lookup(book: bd.Book) -> dict:
 # gives way to the in-stock edition noted beside it, then to the work's other paper editions in the
 # archive (the middle page count; the wished publisher's first). It reads every book each run: it
 # takes seconds, and follows the store cache when a wish's listing changes.
-_EBOOK = re.compile(r"إلكتروني|epub|pdf", re.I)
 _STORE: dict = {}
 
 
@@ -858,7 +879,7 @@ def specs_lookup(book: bd.Book) -> dict:
         if found is None and n == 0 and entry.get("pages"):
             # Not in the archive, but the store's page gave a page count: the size is unknown.
             found = {"size": "", "binding": entry.get("binding") or "", "volumes": 1, "pages": 0}
-        if found is None or _EBOOK.search(found["binding"]):
+        if found is None or not on_paper(found["binding"]):
             continue
         pages = found["pages"] or (entry.get("pages") if n == 0 else 0)
         if pages:
@@ -867,7 +888,7 @@ def specs_lookup(book: bd.Book) -> dict:
     editions = []
     for card in archive_search(book):
         found = archive_specs(card["id"])
-        if found and found["pages"] and not _EBOOK.search(found["binding"]):
+        if found and found["pages"] and on_paper(found["binding"]):
             editions.append((bd.same_publisher(book.publisher, card["publisher"]) if book.publisher else False,
                              card["id"], found))
     if not editions:
@@ -894,7 +915,7 @@ SOURCES = {
                                    m["publisher"], m["isbn"])),
     "neelwafurat": (lambda b: bd.edition_key(b.title, b.author, b.publisher), neelwafurat_lookup, NWF_PAUSE,
                     lambda e, m: truncated_title_matches(e["title"], m["title"], in_series(e["title"], e["author"]))
-                    and author_matches(e["author"], [m["author"]])),
+                    and author_matches(e["author"], [m["author"]]) and on_paper(m.get("binding"))),
     # Read from the archive only; every book is read again each run (see specs_lookup).
     "specs": (lambda b: bd.edition_key(b.title, b.author, b.publisher), specs_lookup, 0.0, lambda e, m: True),
 }

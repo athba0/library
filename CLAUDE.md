@@ -130,6 +130,9 @@ now one row higher up (row 505 is now 504), and rows after 645 up to five higher
   its match rules would drop them on the next run). Where the wished edition is sold out,
   they name an edition from another publisher that is in stock (title and author over
   edition). The build ignores these columns; they are a shopping list, not site data.
+  On 24 Dec 2026 50 rows were corrected (revision 119): 46 had linked to an e-book or an
+  audiobook (see «Printed listings only» below), row 272 to another book by its author, and
+  rows 131, 357 and 519 are sets sold in volumes, whose price is now that of the whole set.
 - Columns O–P (added 19 Dec 2026, at Nasser's request) place each wish at the Cairo book fair:
   `Fair stand` («L3 · Hall 3», with «other edition: …» or «ask first» where that applies,
   «Not at the fair», or «Already own») and `Fair stop`, the stop number in walking order
@@ -469,9 +472,21 @@ A GitHub Pages site is public on the internet, whatever the repo's visibility.
   reads the store's wording, and `enrich.nwf_in_stock()` uses it too. When the wished
   edition is sold out but another is in stock, the store link goes to that one, with no
   price and no tag. Bought and owned wishes get no tag. The wishes Claude found by
-  hand (39, and row 35 «المتشائل» on 21 Dec 2026, listed under its full title) are in
+  hand (39, row 35 «المتشائل» on 21 Dec 2026, listed under its full title, and 18 more on
+  24 Dec, 13 of which only the Sheet's column J had) are in
   `data/enrichment/neelwafurat-manual.json` (gitignored), which `enrich.py` never rewrites.
+  `parts` in an entry lists the other volumes of a set sold apart (فاوست, شارع بريك لين,
+  مدارات الشرق): the link opens the first and `price` is for all. An entry gives its own
+  `rank` only where the lookup has none. A listing found by hand for the Sheet belongs here too.
   Since 21 Dec 2026 such an entry comes first (`store_entry()`), with the lookup's rank.
+- Printed listings only (24 Dec 2026). The store sells e-books («كتاب إلكتروني/epub»),
+  audiobooks («كتاب مسموع») and discs under a book's own title, and its book search mixes them
+  in. `on_paper()` drops them from both lookups and from the weights, and a cached match to one
+  no longer passes. Where the store has no printed copy, only the picture is kept (a match with
+  no `id`: no link, price or ISBN). Until then 37 wishes and 32 books linked to one, most of
+  them with its price, ISBN and page count. The popularity rank still counts every format, so
+  the buying order did not move for that. Run the wishlist and the catalogue lookups one after
+  the other: each drops the other's outdated matches before they are looked up again.
 - A publisher added to the Sheet changes the book's edition key, so it needs a new
   store lookup. Until then (and if that lookup finds nothing) the build falls back to
   the entry under the same work with no publisher, and uses only its link and cover,

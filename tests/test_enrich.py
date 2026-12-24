@@ -227,6 +227,31 @@ class StoreCardTest(unittest.TestCase):
         self.assertEqual((match["id"], match["edition"], match["availability"]), ("a1", True, "نافد"))
         self.assertEqual(match["inStockElsewhere"]["id"], "a2")  # the cheapest edition in stock
 
+    def test_only_printed_listings_count(self):
+        # The store sells e-books, audiobooks and discs under the same title (24 Dec 2026).
+        for binding in ("كتاب إلكتروني/epub ( جميع الأنواع )", "كتاب إلكتروني/pdf", "كتاب مسموع", "CD/Cassette"):
+            self.assertFalse(enrich.on_paper(binding), binding)
+        for binding in ("ورقي غلاف عادي", "ورقي غلاف فني ( جميع الأنواع )", "", None):
+            self.assertTrue(enrich.on_paper(binding), binding)
+
+        def card(item, publisher, binding, price):
+            return (f"<div class='book-card'><a href='itempage.aspx?id={item}&search=books'></a>"
+                    f"<div class='book-main'><b><a href='x'>الأيام</a></b><div class='author-locate'>"
+                    f"<span>لـ طه حسين</span> | {publisher} |{binding}</div><div class='row bavail'></div></div>"
+                    f"<b class='ourprice' style=''>{price} QAR </b></div>")
+        page = card("a1", "الكرمة", "كتاب إلكتروني/epub", "10.92") + card("a2", "الكرمة", "ورقي غلاف عادي", "29.12")
+        book = bd.Book(0, "الأيام", "طه حسين", "", "الكرمة", "", "", "")
+        with mock.patch.object(enrich, "get_text", return_value=page), mock.patch.object(enrich, "time"), \
+                mock.patch.object(enrich, "nwf_item", return_value={}):
+            self.assertEqual(enrich.neelwafurat_lookup(book)["match"]["id"], "a2")
+        with mock.patch.object(enrich, "get_text", return_value=card("a1", "الكرمة", "كتاب مسموع", "54.60")), \
+                mock.patch.object(enrich, "time"):
+            self.assertIsNone(enrich.neelwafurat_lookup(book)["match"])
+        still_matches = enrich.SOURCES["neelwafurat"][3]
+        entry = {"title": "الأيام", "author": "طه حسين"}
+        self.assertTrue(still_matches(entry, {"title": "الأيام", "author": "طه حسين", "binding": "ورقي غلاف عادي"}))
+        self.assertFalse(still_matches(entry, {"title": "الأيام", "author": "طه حسين", "binding": "كتاب مسموع"}))
+
 
 class ArchiveTest(unittest.TestCase):
     """The lookup from Nasser's local copy of the store (enrich.py neelwafurat --archive)."""
@@ -249,6 +274,14 @@ class ArchiveTest(unittest.TestCase):
              "نافـد (بإمكانك إضافته إلى عربة التسوق)", None, None, None, 800, "2026-12-21T10:00:00Z", "egb22", "24×17", 1),
             ("https://www.neelwafurat.com/itempage.aspx?id=lbb3-33&search=books", "دلشاد", "كاتب آخر",
              "دار أخرى", "ورقي", 10.0, "QAR", None, None, None, None, None, 5, "2026-12-21T10:00:00Z", "lbb33", "", 1),
+            ("https://www.neelwafurat.com/itempage.aspx?id=lbb4-44&search=books", "سيدات القمر", "جوخة الحارثي",
+             "دار الآداب", "كتاب إلكتروني/epub", 20.0, "QAR", "https://www.neelwafurat.com/images/e.jpg", None,
+             "9789953895567", "9789953895567", 230, 60, "2026-12-20T10:00:00Z", "lbb44", "", 1),
+            ("https://www.neelwafurat.com/itempage.aspx?id=lbb4-45&search=books", "سيدات القمر", "جوخة الحارثي",
+             "دار الآداب", "ورقي غلاف عادي", 36.4, "QAR", None, None, None, None, None, 900, "2026-12-20T10:00:00Z",
+             "lbb45", "21×14", 1),
+            ("https://www.neelwafurat.com/itempage.aspx?id=lbb5-55&search=books", "نارنجة", "جوخة الحارثي",
+             "دار الآداب", "كتاب مسموع", 54.6, "QAR", None, None, None, None, None, None, "2026-12-20T10:00:00Z", "lbb55", "", 1),
         ]
         con.executemany("INSERT INTO listings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         con.execute("INSERT INTO listings_fts(rowid, title) SELECT rowid, title FROM listings")
@@ -307,6 +340,28 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual((match["id"], match["availability"], match["cover"]), ("egb2-22", "نافد", None))
         self.assertEqual(match["inStockElsewhere"]["id"], "lbb1-11")
         self.assertEqual(match["otherCover"], "https://www.neelwafurat.com/images/a.jpg")
+
+    def test_an_ebook_gives_way_to_the_printed_book(self):
+        book = bd.Book(0, "سيدات القمر", "جوخة الحارثي", "", "دار الآداب", "", "", "")
+        key = bd.edition_key(book.title, book.author, book.publisher)
+        ebook = {"id": "lbb4-44", "title": book.title, "author": book.author, "publisher": "دار الآداب",
+                 "binding": "كتاب إلكتروني/epub", "price": 20.0, "edition": True, "isbn": "9789953895567", "pages": 230,
+                 "cover": "https://www.neelwafurat.com/images/e.jpg"}
+        enrich._PREVIOUS[key] = {"title": book.title, "author": book.author, "publisher": book.publisher, "match": ebook}
+        match = enrich.archive_lookup(book)["match"]
+        self.assertEqual((match["id"], match["price"], match["edition"]), ("lbb4-45", 36.4, True))
+        self.assertNotIn("isbn", match)  # the e-book's number and page count are not the printed book's
+        self.assertNotIn("pages", match)
+        self.assertEqual(match["otherCover"], "https://www.neelwafurat.com/images/e.jpg")  # its picture is
+        self.assertEqual(match["rank"], 60)  # popularity counts every format, as before
+        # Only an audiobook is sold: no link and no price, just the picture an earlier lookup had.
+        other = bd.Book(0, "نارنجة", "جوخة الحارثي", "", "دار الآداب", "", "", "")
+        self.assertEqual(enrich.archive_lookup(other), {"match": None})
+        enrich._PREVIOUS[bd.edition_key(other.title, other.author, other.publisher)] = {"match": {
+            **ebook, "id": "lbb5-55", "title": other.title, "binding": "كتاب مسموع"}}
+        left = enrich.archive_lookup(other)["match"]
+        self.assertEqual((left.get("id"), left.get("price"), left["edition"]), (None, None, False))
+        self.assertEqual(left["otherCover"], "https://www.neelwafurat.com/images/e.jpg")
 
     def test_an_earlier_store_match_is_kept_when_the_archive_has_none(self):
         book = bd.Book(0, "كتاب غير موجود", "مؤلف ما", "", "دار ما", "", "", "")
