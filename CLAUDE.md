@@ -28,6 +28,8 @@ house rules.
 - Export of 21 Dec 2026, 20:03 (the site was built from it the same evening): 1,531 catalogue
   rows, 655 wishes (5 ticked Bought, «Still to buy» 650, «Estimated total» 337,839 EGP), and the
   sheets «Fair picks», «Quick check» and «Dropdown options», which the build ignores.
+- Export of 24 Dec 2026, 06:08: the same rows and totals. Only the fair columns differ (see 23 Dec 2026
+  under «Wishlist sheet»).
 
 ## Catalogue sheet (`Catalogue`)
 
@@ -259,6 +261,14 @@ now one row higher up (row 505 is now 504), and rows after 645 up to five higher
   - `wishlist/arabic/add20/prefetch.py neelwafurat|wikipedia` looks up the wishes the 19 Dec export
     lacks (rows 504–659 and row 35's new edition), so the first build after the next export finds
     their links, covers and excerpts in the caches.
+- 23 Dec 2026: two houses called دار الشروق exhibit, and the fair columns had put both at one stand.
+  «دار الشروق للنشر والتوزيع» of Amman is at D10 (Hall 2); B5 (Hall 1) is Cairo's «دار الشروق». Rows 365
+  «عندما تشيخ الذئاب», 389 «راكب الريح» and 393 «لا تشبه ذاتها» went to `D10 · Hall 2`. D10 is a new stop
+  (30) and B5 keeps its other books, so the route has 102 stops. Hall 2 is walked in another order now
+  (D42–D46 near its end), so 395 numbers in column P and 72 in «Fair picks»'s Route stop changed. D10's
+  name is in `names.py` and `site/data/fair.json`. Script: `wishlist/arabic/add20/route6.py`;
+  `fair/fair_cols.csv` matches. When a publisher is matched to a stand by name, look for a namesake
+  among the exhibitors first.
 
 
 ### Recommendation score and buying order (decided 15 Dec 2026)
