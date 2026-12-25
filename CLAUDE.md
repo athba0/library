@@ -240,6 +240,12 @@ now one row higher up (row 505 is now 504), and rows after 645 up to five higher
   512, 547, 558, 629), priced at the Egyptian ratio although أثر is Saudi, went to × 14.2
   (2,270 → 5,400). «Estimated total»: 340,639. Lists: `wishlist/arabic/add20/old_fix_plan.json`
   and `fix_round2.json`.
+- 24 Dec 2026: Nasser had 26 estimates raised (column E, revision 120). They had been worked out from an e-book's price or one
+  volume of a set (rows 131, 357 and 519), or were older guesses below the printed price. Row 115 now follows the edition at
+  its stand (B10), since the wished one is sold out. Row 90 stays: the store has no printed listing of its wished edition.
+  Published on 25 Dec 2026. His export had not reached this Mac, so the build read a scratch copy of the 24 Dec export with
+  column E as it stands in the Sheet (every price compared first; `build_data.py` takes a file's path). `data/library.xlsx` was
+  not touched: until a newer export replaces it, a plain build brings the old estimates back.
 - Repeats found the same day (while making the Goodreads file), deleted at Nasser's word: rows 645 «أولاد الغيتو - اسمي آدم»,
   647 «الحالة الحرجة للمدعو ك», 650 «دلشاد» and 652 «باهبل…» repeat rows 136, 285, 138 and 387
   (the check before adding them missed them), and row 354 «الوقائع الغريبة في اختفاء سعيد أبي
